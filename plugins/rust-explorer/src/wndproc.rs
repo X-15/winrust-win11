@@ -3,12 +3,12 @@ use super::*;
 
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if !desk() && let Some(result) = ui::window_frame(h, m, wp, lp) { return result; }
         if !desk() && m != WM_NULL && m == pins::changed_msg() { if wp != h as usize { ui::nav_refresh_pins(); } return 0; }
         if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && !ui::searching() && folders::changed_is(lp, &cur_dir()) { reload(h); } return 0; }
         if !desk() && m == WM_ACTIVATE {
             if (wp & 0xffff) != WA_INACTIVE as usize { ui::nav_refresh_pins(); } else { ui::dismiss_tip(); }
         }
-        // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
             || (m == WM_SETTINGCHANGE && (wp == SPI_SETNONCLIENTMETRICS as usize || (desk() && wp == SPI_SETICONTITLELOGFONT as usize)));
         let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
@@ -229,49 +229,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 0
             }
-            WM_DIRSIZE => {
-                let (era, name, walked_time, n) = wm::DIRSIZE.take(wp);
-                if !ui::searching() && era == dir_size_era() {
-                    let (list, main, row, known) = ST.with_borrow_mut(|st| {
-                        let dir = st.dir.clone();
-                        let mut row = None;
-                        let mut time = None;
-                        for (i, r) in st.rows.iter_mut().enumerate() {
-                            if r.dir && r.name == name {
-                                if r.time == walked_time {
-                                    r.size = n;
-                                    row = Some(i);
-                                    time = Some(r.time);
-                                }
-                                break;
-                            }
-                        }
-                        if row.is_none() && time.is_none() { // a folder of a collapsed date group is not in the list right now
-                            for r in st.hidden.iter_mut().flatten() {
-                                if r.dir && r.name == name {
-                                    if r.time == walked_time {
-                                        r.size = n;
-                                        time = Some(r.time);
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                        (st.list, st.main_list, row, time.map(|t| (dir.join(&name), t)))
-                    });
-                    if let Some((path, time)) = known {
-                        remember_size(&path, time, n); // the next listing shows it at once
-                        if let Some(i) = row { put(list, LVM_REDRAWITEMS, i, i as isize); }
-                        if !desk() && !ui::searching() {
-                            ui::folder_size_fits(main, n);
-                            // sorted by Size: sort again once the burst of sizes settles, with the same items selected
-                            if SORT_COL.load(Relaxed) == 3 { SetTimer(h, RESORT_TIMER, 120, None); }
-                        }
-                        details::refresh();
-                    }
-                }
-                0
-            }
+            wm::WM_FOLDER_TOTALS => { listing::size_index::apply(h, wm::FOLDER_TOTALS.take(wp)); 0 }
+            WM_DIRSIZE => { listing::size_index::delivery::schedule(h, wm::DIRSIZE.take(wp)); 0 }
+            WM_TIMER if wp == listing::size_index::delivery::TIMER => { listing::size_index::delivery::flush(h); 0 }
             WM_ICON => { on_found(wp); 0 }
             WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
             wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }

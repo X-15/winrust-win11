@@ -3,6 +3,14 @@
 
 use super::*;
 
+// Folder handoff and tab drag must never target the other edition's window.
+pub(super) const BROWSER_CLASS: &str = if cfg!(feature = "explorer11") { "WinRustExplorer11" } else { "RustExplorer" };
+
+pub(crate) fn browser_title(h: HWND, mut title: String) {
+    if cfg!(feature = "explorer11") { title.push_str(" — Explorer 11"); }
+    unsafe { SetWindowTextW(h, w(&title).as_ptr()); }
+}
+
 const FORWARDED: &str = "--wr-session-child";
 
 /// Keep ordinary folder windows at the session user's integrity level. A process launched
@@ -126,7 +134,7 @@ pub(super) fn give_selection_to_open_window(dir: &std::path::Path, name: Option<
     let dir = if this_pc(&dir) || sh::is_portable(&dir) { dir } else { std::path::absolute(&dir).unwrap_or(dir) };
     let text = w(&format!("{}\0{}", dir.display(), name.unwrap_or_default()));
     unsafe {
-        let open = FindWindowW(w("RustExplorer").as_ptr(), ptr::null());
+        let open = FindWindowW(w(BROWSER_CLASS).as_ptr(), ptr::null());
         if open.is_null() { return false; }
         let mut pid = 0;
         GetWindowThreadProcessId(open, &mut pid);

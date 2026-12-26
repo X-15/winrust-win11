@@ -43,6 +43,8 @@ fn info_icon(path: &PathBuf, is_dir: bool) -> i32 {
 struct SelectedRows {
     first: Option<(String, bool, u64, u64, i32)>,
     count: usize,
+    stamp: u64,
+    partial: bool,
     bytes: u64, // a folder counts once its size is known, as in the status line
 }
 
@@ -50,10 +52,12 @@ impl SelectedRows {
     fn include(&mut self, row: &Row, drive_view: bool) {
         if row.hdr { return; }
         if self.first.is_none() {
+            self.stamp = row.time;
             self.first = Some((row.name.clone(), row.dir, row.size, row.shown_time(), row.icon));
         }
         self.count += 1;
-        if !drive_view && row.size != SIZE_UNKNOWN { self.bytes += row.size; }
+        self.partial |= !drive_view && listing::size_index::incomplete(row);
+        if !drive_view && row.size != SIZE_UNKNOWN { self.bytes = self.bytes.saturating_add(row.size); }
     }
 }
 
@@ -86,7 +90,10 @@ pub(super) fn snapshot() -> Info {
     if let Some((name, is_dir, size, time, icon)) = &sel.first {
         if sel.count > 1 {
             let mut fields = vec![];
-            if sel.bytes > 0 { fields.push(Field { cap: size_label(), val: size_text(sel.bytes) }); }
+            if sel.bytes > 0 {
+                let value = size_text(sel.bytes);
+                fields.push(Field { cap: size_label(), val: if sel.partial { format!("≥{value}") } else { value } });
+            }
             let icon = if *icon >= 0 { *icon } else { info_icon(&dir.join(name), *is_dir) };
             return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, pic: false, stamp: (0, 0) };
         }
@@ -99,7 +106,9 @@ pub(super) fn snapshot() -> Info {
         if pic {
             if let Some((w, h)) = preview_dims(&path) { fields.push(Field { cap: resolution_label(), val: format!("{w} × {h}") }); }
         }
-        if (!*is_dir || *size > 0) && *size != SIZE_UNKNOWN { fields.push(Field { cap: size_label(), val: size_text(*size) }); }
+        let text = if *is_dir { listing::size_index::size_label(name, sel.stamp, *size) }
+            else if *size == SIZE_UNKNOWN { String::new() } else { size_text(*size) };
+        if !text.is_empty() { fields.push(Field { cap: size_label(), val: text }); }
         fields.push(Field { cap: location_label(), val: location_of(&path) });
         let date = date_text(*time);
         if !date.is_empty() { fields.push(Field { cap: if ui::recent() { opened_label() } else { modified_label() }, val: date }); }
@@ -164,7 +173,7 @@ pub(super) unsafe fn paint_icon(dc: HDC, icon: i32, x: i32, y: i32, px: i32) {
 
 /// Draws a preview bitmap (the picture's content) fitted and centered in the `bw` × `bh` box at (x, y), scaled down
 /// if needed.
-pub(super) unsafe fn paint_image(dc: HDC, bmp: HBITMAP, x: i32, y: i32, bw: i32, bh: i32) {
+pub(crate) unsafe fn paint_image(dc: HDC, bmp: HBITMAP, x: i32, y: i32, bw: i32, bh: i32) {
     let mut bm: BITMAP = std::mem::zeroed();
     if GetObjectW(bmp as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _) == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 { return; }
     let (w, h) = (bm.bmWidth, bm.bmHeight);

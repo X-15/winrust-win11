@@ -3,6 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)] // the arms sat inside an unsafe block
 
 mod keys;
+pub(crate) use keys::pane_key;
 mod notify;
 
 use super::*;
@@ -116,7 +117,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             preview::attach(glist);
         }
         ST.with_borrow_mut(|st| { st.list = list; st.main_list = list; st.glist = glist; st.ghiml = ghiml; st.tab = tab; st.edit = edit; st.tabs = vec![Tab::new(PathBuf::new())]; });
-        if !desk() { details::init(h); }
+        if !desk() { details::init(h); file_preview::init(h); }
         if !desk() { ui::place_edit(tab); }
         clipcue::listen(h); // cut / copied files wait with a cue (#681)
         let _ = sh::register_drop(list as _, h as isize);
@@ -148,7 +149,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             4 => nav(h, true),
             5 => nav(h, false),
             6 => { if let Some(p) = up_target(&cur_dir()) { go(h, p) } }
-            7 => { clear_shares(); forget_sizes(); ui::nav_refresh(); if ui::recent() { show_recent(h) } else { reload(h) } }
+            7 => { clear_shares(); ui::nav_refresh(); if ui::recent() { show_recent(h) } else { refresh_selected(h, selected().2) } }
             8 => viewmode::drop_down(h),
             9 => search_focus(),
             10..=14 => {
@@ -193,6 +194,15 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
                 unsafe { InvalidateRect(tab, ptr::null(), 0); }
             }
+            30 => ui::sort_menu(h),
+            31 => {
+                let (_, _, paths) = selected();
+                if !paths.is_empty() && !in_zip() {
+                    let entries = share::build_entries(&paths);
+                    share::execute(h, share::MENU_SHARE_BASE, &entries, &paths);
+                }
+            }
+            32 => file_preview::toggle(h),
             26 => details::toggle(h), // the toolbar's details pane button
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window

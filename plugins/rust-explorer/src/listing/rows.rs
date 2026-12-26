@@ -1,6 +1,6 @@
 //! rust-explorer: formatting, reading, diffing, and refreshing folder rows.
 
-use super::{auto_sizes_marker, group_by, pictures, sort_and_regroup, sort_rows};
+use super::{auto_sizes_enabled, group_by, pictures, sort_and_regroup, sort_rows};
 use crate::*;
 
 /// The list is sorted by Size and folder sizes keep arriving: sort again. Nothing to do in the thumbnail views, where
@@ -213,14 +213,20 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
     let thumbs = ST.with_borrow(|st| st.thumbs);
     let minimized = unsafe { IsIconic(h) != 0 };
     if should_auto_calc_folder_sizes(
-        auto_sizes_marker().exists(),
+        auto_sizes_enabled(),
         thumbs,
         minimized,
         ui::searching(),
         can_calc_folder_sizes(dir),
-        is_drive_root(dir),
+        is_drive_root(dir) && !cfg!(feature = "explorer11"),
     ) {
-        calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS));
+        if cfg!(feature = "explorer11") {
+            if super::poll::network_path(dir, ui::known_local_drive) == Some(false) {
+                super::size_index::start(h, dir);
+            }
+        } else {
+            calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS));
+        }
     }
 }
 

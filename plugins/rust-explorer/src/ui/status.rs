@@ -8,10 +8,10 @@ pub unsafe fn paint_status(h: HWND) {
     let dc = BeginPaint(h, &mut ps);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
-    // The window paints the left margin. The list and its header paint the right one, before the scrollbar.
+    // The window paints the left margin. The file list fills up to the scrollbar.
     let (top, bottom) = (sc(CHROME_H), cr.bottom - sc(STATUS_H));
     let nav = NAVWND.get() as HWND;
-    let mut nw = if cr.right > sc(760) { sc(clamp_nav_w(nav_w_vis().round() as i32, cr.right, SCALE.get())) } else { 0 };
+    let mut nw = sc(clamp_nav_w(nav_w_vis().round() as i32, cr.right, SCALE.get()));
     if !nav.is_null() {
         let mut nr: RECT = std::mem::zeroed();
         if GetWindowRect(nav, &mut nr) != 0 {
@@ -47,25 +47,27 @@ pub unsafe fn paint_status(h: HWND) {
     fill(dc, rc(0, strip.top, cr.right, strip.top + 1), pal().line, 0); // hairline above the status line
     let snap = ST.with(|c| {
         c.try_borrow().ok().map(|s| {
-            // selected count and the total size of the selected files
+            let mut partial = false;
             let (mut n, mut bytes, mut i) = (0usize, 0u64, -1isize);
             loop {
                 i = SendMessageW(s.list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
                 let Some(r) = usize::try_from(i).ok().and_then(|i| s.rows.get(i)) else { break };
                 if r.hdr { continue; }
                 n += 1;
-                if r.size != SIZE_UNKNOWN { bytes += r.size; } // folders count once their size is known
+                partial |= listing::size_index::incomplete(r);
+                if r.size != SIZE_UNKNOWN { bytes = bytes.saturating_add(r.size); } // folders count once their size is known
             }
             let total = s.rows.iter().filter(|r| !r.hdr).count() + s.hidden.iter().map(Vec::len).sum::<usize>();
-            (total, n, bytes, this_pc(&s.dir) && !searching())
+            (total, n, bytes, partial, this_pc(&s.dir) && !searching())
         })
     });
-    if let Some((n, sel, bytes, drives)) = snap {
+    if let Some((n, sel, bytes, partial, drives)) = snap {
+        let prefix = if partial && !drives { "≥" } else { "" };
         let selected = |s: usize| tf!("выбрано: {}", "{} selected", ja: "{} 個選択", pt: "{} selecionado(s)", zh: "已选择 {} 项", es: "{} seleccionados", de: "{} ausgewählt", fr: "{} élément(s) sélectionné(s)", tr: "{} seçili", tw: "已選取 {} 個項目", uk: "вибрано: {}", s);
         let left = match (sel, bytes) {
             (0, _) => items_text(n),
             (s, 0) => format!("{}  \u{00B7}  {}", items_text(n), selected(s)),
-            (s, b) => format!("{}  \u{00B7}  {}  \u{00B7}  {}", items_text(n), selected(s), size_text(b)),
+            (s, b) => format!("{}  \u{00B7}  {}  \u{00B7}  {prefix}{}", items_text(n), selected(s), size_text(b)),
         };
         let left = crate::jobs::status_text().unwrap_or(left); // a copy, packing or unpacking in progress
         let by = [

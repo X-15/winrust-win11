@@ -11,6 +11,7 @@ pub(super) const DETAILS: usize = FIRST + VIEWS.len();
 pub(super) const COMPACT_VIEW: usize = DETAILS + 1;
 /// Menu id of "Item check boxes" (#2759).
 pub(super) const CHECKS: usize = COMPACT_VIEW + 1;
+pub(super) const PREVIEW: usize = 69;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -42,6 +43,7 @@ pub(super) unsafe fn append(m: HMENU) {
         (4, "\u{EA37}", t!("Таблица", "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Таблиця")),
     ];
     for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", if i == 4 { 6 } else { i + 1 }), FIRST + i == now) }; }
+    unsafe { menu::sep(m); menu::item(m, PREVIEW, "\u{E8A5}", &format!("{}\tAlt+P", file_preview::title()), file_preview::enabled()); }
     unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on()); ownstyle::append(m); }
 }
 
@@ -51,6 +53,7 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 /// The view picked as menu id `id`.
 pub(super) fn pick(h: HWND, id: usize) {
     if id == COMPACT_VIEW { return toggle_compact(); }
+    if id == PREVIEW { return unsafe { file_preview::toggle(h) }; }
     if id == CHECKS { return ui::checks::toggle(); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),

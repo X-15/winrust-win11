@@ -2,7 +2,7 @@
 //! date modified), with a Properties button at the bottom, like Windows Explorer's details pane. Pictures and icons show
 //! their own image fitted into a wide preview area (its width follows the pane) and their pixel size instead of the type
 //! icon. The name wraps to its full length and the fields follow it; the location wraps to as many lines as the path
-//! needs; folders have no size field. Text can be selected with the mouse and copied (Ctrl+C / Ctrl+A), captions
+//! needs; folder sizes arrive from the background counters. Text can be selected with the mouse and copied (Ctrl+C / Ctrl+A), captions
 //! excluded; overflowing content
 //! scrolls with the wheel. Toggled from the toolbar (ui.rs `SIDE`); its state is remembered in
 //! %APPDATA%\rust-explorer\details-pane. The left edge is a drag grip that resizes the pane like the navigation pane's
@@ -262,6 +262,7 @@ pub(super) unsafe fn toggle(h: HWND) {
 
 /// The selection, the listing or a folder size changed: repaint the details.
 pub(super) fn refresh() {
+    crate::file_preview::refresh();
     let h = window();
     if !h.is_null() && !desk() { unsafe { InvalidateRect(h, ptr::null(), 0); } }
 }
@@ -270,5 +271,6 @@ pub(super) fn refresh() {
 mod layout;
 mod paint;
 mod snapshot;
+pub(crate) use snapshot::paint_image;
 mod window;
 pub(super) use window::proc;

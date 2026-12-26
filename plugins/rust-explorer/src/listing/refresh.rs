@@ -1,5 +1,5 @@
-//! rust-explorer: a folder window follows its folder. The active folder is looked at again and again rather than watched: an open
-//! handle on it would keep its parent folders from being renamed and its drive from being ejected.
+//! Poll the visible listing, including removable media. The standalone
+//! browser also tracks nested size changes on local fixed disks.
 
 use super::load::load_rows;
 use super::poll::{ScanGuard, View, network_due, network_path, snapshot};
@@ -11,6 +11,13 @@ use crate::*;
 use std::cell::Cell;
 use std::sync::atomic::AtomicU32;
 use std::time::{Duration, Instant, SystemTime};
+
+/// Keep the same selection and Preview when refreshing from either the
+/// toolbar or the keyboard. Discard old counts including nested branches.
+pub(crate) fn refresh_selected(h: HWND, keep: Vec<PathBuf>) {
+    forget_sizes();
+    reload_then(h, move || if !desk() && !keep.is_empty() { unsafe { select_paths(&keep); } });
+}
 
 /// A fresh snapshot of the folder on screen; `print`: of its files' sizes and times.
 pub(crate) struct Changed { view: View, now: Option<SystemTime>, rows: Vec<Row>, network: bool, print: u64 }
@@ -51,6 +58,9 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     let Some(network) = network_path(&dir, ui::known_local_drive) else { return; };
     let now = Instant::now();
     if network && !network_due(LAST_NETWORK_SCAN.get(), now) { return; }
+    if !network && cfg!(feature = "explorer11") && IsIconic(h) == 0 {
+        super::size_index::refresh_due(h, &dir);
+    }
     if !network && in_zip() { return; }
     let Some(guard) = ScanGuard::claim(if network { &NETWORK_BUSY } else { &LOCAL_BUSY }) else { return; };
     if network {

@@ -15,6 +15,7 @@ mod reader;
 mod refresh;
 mod rows;
 mod select;
+pub(crate) mod size_index;
 
 use super::*;
 pub(super) use group::{
@@ -26,7 +27,7 @@ pub(super) use group::{bucket_of_day, BCTX, BucketCtx};
 pub(super) use icon_groups::{icon_group_label, sync_group_state};
 pub(super) use load::{load, relist};
 pub(super) use reader::{Answer, answered, go, go_tab, front, go_then, loading, on_worker, start, reload, reload_then, reopen};
-pub(super) use refresh::refresh_if_changed;
+pub(super) use refresh::{refresh_if_changed, refresh_selected};
 pub(super) use rows::{
     calc_dir_folder_sizes, changed_at, date_text, desk_rows_changed, folder_names_for,
     maybe_auto_calc_folder_sizes, resort_by_size, size_text, sort_column,
@@ -67,8 +68,13 @@ pub(super) fn desk_sort_col(id: i32) -> Option<usize> {
 /// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column (0 name, 1 modified, 2 type, 3 size), ties by name.
 /// With `by` the rows are then ordered by date bucket or by type, so each heading is followed by its files.
 pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Group>) {
-    fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
     let mixed = !desk() && (mixed_marker().exists() || (col == 3 && winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "MixedBySize").unwrap_or(0) != 0));
+    sort_rows_with_order(rows, col, asc, by, mixed);
+}
+
+/// Explicit order also keeps sort tests independent of the user's saved preference.
+pub(crate) fn sort_rows_with_order(rows: &mut [Row], col: usize, asc: bool, by: Option<Group>, mixed: bool) {
+    fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
     // by name first: each later sort keeps the order of the rows that are equal for it
     if col != 2 { sort_by(rows, asc || (1..=3).contains(&col), |r| name_key(key(r))); } // the type key has the name in it
     match col {
@@ -100,9 +106,15 @@ pub(super) fn flip_marker(k: &Path) {
 }
 
 /// One window, every folder a tab of it (#313).
-pub(super) fn single_marker() -> PathBuf { mixed_marker().with_file_name("single-window") }
+pub(super) fn single_marker() -> PathBuf { place_file().with_file_name("single-window") }
 
-pub(super) fn auto_sizes_marker() -> PathBuf { mixed_marker().with_file_name("auto-folder-sizes") }
+pub(super) fn auto_sizes_marker() -> PathBuf {
+    if cfg!(feature = "explorer11") { place_file().with_file_name("folder-sizes-off") }
+    else { mixed_marker().with_file_name("auto-folder-sizes") }
+}
+
+/// The custom browser opts in by default. Keep the installed plugin's preference independent.
+pub(crate) fn auto_sizes_enabled() -> bool { cfg!(feature = "explorer11") != auto_sizes_marker().exists() }
 
 pub(super) fn mixed_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("rust-explorer").join("folders-mixed") }
 
