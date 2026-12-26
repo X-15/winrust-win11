@@ -15,10 +15,13 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
         UP => t!("Вверх", "Up", ja: "上へ", pt: "Acima", zh: "向上一级", es: "Subir", de: "Nach oben", fr: "Monter", tr: "Yukarı", tw: "上一層", uk: "Угору"),
         RELOAD => t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити"),
         NEW => new_label(),
+        SORT => t!("Сортировка", "Sort", de: "Sortieren", fr: "Trier", ja: "並べ替え", zh: "排序", es: "Ordenar", pt: "Ordenar", tr: "Sırala", tw: "排序", uk: "Сортування"),
+        SHARE => t!("Поделиться", "Share", de: "Teilen", fr: "Partager", ja: "共有", zh: "共享", es: "Compartir", pt: "Compartilhar", tr: "Paylaş", tw: "共用", uk: "Поділитися"),
         SEARCH => t!("Поиск", "Search", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suchen", fr: "Rechercher", tr: "Ara", tw: "搜尋", uk: "Пошук"),
         VIEW => viewmode::title(),
         MORE => t!("Меню папки", "Folder menu", ja: "フォルダー メニュー", pt: "Menu da pasta", zh: "文件夹菜单", es: "Menú de carpeta", de: "Ordner-Menü", fr: "Menu du dossier", tr: "Klasör menüsü", tw: "資料夾功能表", uk: "Меню теки"),
         SCOPE => t!("Область поиска (нажмите для смены)", "Search scope (click to switch)", ja: "検索範囲（クリックして切替）", pt: "Escopo da pesquisa (clique para alternar)", zh: "搜索范围（点击切换）", es: "Ámbito de búsqueda (clic para cambiar)", de: "Suchbereich (Klick zum Wechseln)", fr: "Portée de recherche (cliquer pour changer)", tr: "Arama kapsamı (değiştirmek için tıklayın)", tw: "搜尋範圍（按一下即可切換）", ko: "검색 범위 (클릭하여 전환)", uk: "Область пошуку (натисніть для зміни)"),
+        PREVIEW_PANE => file_preview::title(),
         SIDE => t!("Панель сведений", "Details pane", ja: "詳細ウィンドウ", pt: "Painel de detalhes", zh: "详细信息窗格", es: "Panel de detalles", de: "Detailbereich", fr: "Volet Détails", tr: "Ayrıntılar bölmesi", tw: "詳細資料窗格", ko: "세부 정보 창", uk: "Панель відомостей"),
         PLUS => t!("Новая вкладка", "New tab", ja: "新しいタブ", pt: "Nova guia", zh: "新建标签页", es: "Nueva pestaña", de: "Neuer Tab", fr: "Nouvel onglet", tr: "Yeni sekme", tw: "新增分頁", uk: "Нова вкладка"),
         k if (CMD..CMD_END).contains(&k) => [
@@ -44,7 +47,7 @@ pub(crate) fn tip_of(k: i32) -> String {
 pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
     match k {
         BACK => Some(l.back), FWD => Some(l.fwd), UP => Some(l.up), RELOAD => Some(l.reload), NEW => Some(l.new),
-        SEARCH => Some(l.search), VIEW => Some(l.view), SIDE => Some(l.side), MORE => Some(l.more), PLUS => Some(l.plus),
+        SORT => Some(l.sort), SHARE => Some(l.share), SEARCH => Some(l.search), VIEW => Some(l.view), PREVIEW_PANE => Some(l.preview), SIDE => Some(l.side), MORE => Some(l.more), PLUS => Some(l.plus),
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
         k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
         k if (TAB..CLOSE).contains(&k) => l.tabs.get((k - TAB) as usize).copied(),

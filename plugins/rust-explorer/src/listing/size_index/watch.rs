@@ -1,0 +1,141 @@
+//! Watch just the open folder and its descendants. No service, drive-wide
+//! journal access or elevated handle. A failed watch still permits counting.
+use super::*;
+use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+use windows_sys::Win32::{
+    Foundation::{GetLastError, WAIT_TIMEOUT, ERROR_NOTIFY_ENUM_DIR},
+    Storage::FileSystem::*,
+    System::IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED},
+};
+
+fn records(mut data: &[u8], mut visit: impl FnMut(&[u16], bool)) -> Option<()> {
+    while data.len() >= 12 {
+        let next = u32::from_le_bytes(data[..4].try_into().ok()?) as usize;
+        let action = u32::from_le_bytes(data[4..8].try_into().ok()?);
+        let len = u32::from_le_bytes(data[8..12].try_into().ok()?) as usize;
+        if len == 0 || !len.is_multiple_of(2) || len > data.len() - 12 { return None; }
+        let name: Vec<_> = data[12..12 + len].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+        visit(&name, matches!(action, FILE_ACTION_REMOVED | FILE_ACTION_RENAMED_OLD_NAME));
+        if next == 0 { return Some(()); }
+        if next < 12 + len || !next.is_multiple_of(4) { return None; }
+        data = data.get(next..)?;
+    }
+    None
+}
+
+pub(super) fn run(index: &Index, ready: impl FnOnce()) {
+    let live = || CURRENT.lock().is_ok_and(|view| view.as_ref().is_some_and(|v| Arc::ptr_eq(&v.tree, &index.tree)));
+    observe(index, ready, live);
+    if let Ok(mut tree) = index.tree.lock() { tree.watching = false; }
+}
+
+fn observe(index: &Index, ready: impl FnOnce(), live: impl Fn() -> bool) {
+    let Some(letter) = drive_of(&index.dir) else { return ready() };
+    let root = w(&format!("{letter}:\\"));
+    // Never hold removable media open while waiting for changes.
+    if unsafe { GetDriveTypeW(root.as_ptr()) } != 3 { return ready(); }
+    let Ok(file) = fs::OpenOptions::new().access_mode(FILE_LIST_DIRECTORY)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED | FILE_FLAG_OPEN_NO_RECALL)
+        .open(exact::exact(&index.dir)) else { return ready() };
+    let handle = file.as_raw_handle();
+    let mut buffer = vec![0u32; 16384];
+    let filters = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE;
+    let mut launch = Some(ready);
+    while live() {
+        // Only one outstanding operation per handle. The file itself signals
+        // completion. Keep both buffers alive until completion or cancellation.
+        let mut op = OVERLAPPED::default();
+        let mut n = 0;
+        let ok = unsafe { ReadDirectoryChangesW(handle, buffer.as_mut_ptr().cast(), size_of_val(&buffer[..]) as u32,
+            1, filters, ptr::null_mut(), &mut op, None) };
+        if let Some(start) = launch.take() {
+            if ok != 0 && let Ok(mut tree) = index.tree.lock() { tree.watching = true; }
+            start();
+        }
+        if ok == 0 { index.overflow(); break; }
+        loop {
+            if unsafe { GetOverlappedResultEx(handle, &op, &mut n, 200, 0) } != 0 { break; }
+            match unsafe { GetLastError() } {
+                WAIT_TIMEOUT if live() => continue,
+                WAIT_TIMEOUT => {
+                    unsafe {
+                        CancelIoEx(handle, &op);
+                        GetOverlappedResult(handle, &op, &mut n, 1);
+                    }
+                    return;
+                }
+                ERROR_NOTIFY_ENUM_DIR => { n = 0; break; }
+                _ => { index.overflow(); return; }
+            }
+        }
+        let data = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), size_of_val(&buffer[..])) };
+        if data.get(..n as usize).and_then(|b| records(b, |path, gone| index.changed(path, gone))).is_none() {
+            index.overflow();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::{atomic::AtomicBool, mpsc}, time::{Duration, Instant}};
+
+    fn event(action: u32, path: &str, more: bool) -> Vec<u8> {
+        let name: Vec<_> = path.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let size = (12 + name.len()).next_multiple_of(4);
+        let mut buf = vec![0; size];
+        if more { buf[..4].copy_from_slice(&(size as u32).to_le_bytes()); }
+        buf[4..8].copy_from_slice(&action.to_le_bytes());
+        buf[8..12].copy_from_slice(&(name.len() as u32).to_le_bytes());
+        buf[12..12 + name.len()].copy_from_slice(&name);
+        buf
+    }
+
+    #[test]
+    fn both_halves_of_a_move_and_truncated_data() {
+        let mut change = event(FILE_ACTION_RENAMED_OLD_NAME, r"parent\old", true);
+        change.extend(event(FILE_ACTION_RENAMED_NEW_NAME, r"other\音楽", false));
+        let mut seen = Vec::new();
+        assert_eq!(records(&change, |name, gone| seen.push((String::from_utf16_lossy(name), gone))), Some(()));
+        assert_eq!(seen, [(r"parent\old".to_owned(), true), (r"other\音楽".to_owned(), false)]);
+        for end in [0, 3, 10, 12, 16, change.len() - 3] {
+            assert!(records(&change[..end], |_, _| {}).is_none());
+        }
+        change[0] = 4;
+        assert!(records(&change, |_, _| {}).is_none());
+    }
+
+    #[test]
+    fn deep_edits_are_reported_and_the_directory_handle_is_released() {
+        let dir = env::temp_dir().join(format!("Explorer11-watch-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let nested = dir.join(r"Résumé 音楽\one\two");
+        fs::create_dir_all(&nested).unwrap();
+        let sample = nested.join("changed.txt");
+        fs::write(&sample, "a").unwrap();
+        let index = Arc::new(Index::new(dir.clone(), 0));
+        let (tx, rx) = mpsc::channel();
+        let live = Arc::new(AtomicBool::new(true));
+        let child = index.clone();
+        let keep = live.clone();
+        let handle = std::thread::spawn(move || {
+            observe(&child, || { let _ = tx.send(()); }, || keep.load(Relaxed));
+        });
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        fs::write(&sample, "larger").unwrap();
+        let start = Instant::now();
+        let changed = loop {
+            if index.tree.lock().unwrap().dirty.contains("Résumé 音楽") { break true; }
+            if handle.is_finished() || start.elapsed() > Duration::from_secs(3) { break false; }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        let renamed = dir.with_file_name(format!("Explorer11-watch-moved-{}", std::process::id()));
+        let moved = fs::rename(&dir, &renamed);
+        live.store(false, Relaxed);
+        handle.join().unwrap();
+        fs::remove_dir_all(if moved.is_ok() { &renamed } else { &dir }).unwrap();
+        moved.expect("watch must allow renaming the folder");
+        assert!(changed);
+    }
+}

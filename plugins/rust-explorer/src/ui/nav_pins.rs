@@ -5,11 +5,11 @@ use std::path::Path;
 
 // ---------- navigation pane (left): quick access folders and the drives, like Explorer's ----------
 
-pub const NAV_W: i32 = 232;
+pub const NAV_W: i32 = 200;
 pub(crate) const NAV_MIN_W: i32 = 140;
 pub(crate) const NAV_MAX_W: i32 = 480;
 pub(crate) const NAV_GRIP: i32 = 6; // right-edge drag zone in DIP
-pub(crate) const NAV_ROW: i32 = 34;
+pub(crate) const NAV_ROW: i32 = 32;
 pub(crate) const NAV_HEAD: i32 = 32;
 
 pub(crate) fn clamp_nav_w(dip: i32, cw: i32, scale: f32) -> i32 {

@@ -7,9 +7,18 @@ use winrust_common::style::{self, ALL, OwnStyle};
 pub(super) const FIRST: usize = 250;
 pub(super) const LAST: usize = FIRST + 1 + ALL.len();
 
-/// The choice, for every window of this user; no file = as the bar.
-fn file() -> PathBuf { icons_marker().with_file_name("folder-style.txt") }
-fn saved() -> OwnStyle { OwnStyle::parse(&fs::read_to_string(file()).unwrap_or_default()) }
+/// The standalone browser follows Windows until it has its own theme choice.
+fn file() -> PathBuf {
+    let base = if cfg!(feature = "explorer11") { place_file() } else { icons_marker() };
+    base.with_file_name("folder-style.txt")
+}
+fn saved() -> OwnStyle {
+    match fs::read_to_string(file()) {
+        Ok(v) => OwnStyle::parse(&v),
+        Err(_) if cfg!(feature = "explorer11") => OwnStyle::Windows,
+        Err(_) => OwnStyle::Bar,
+    }
+}
 
 /// Takes the saved choice: at the start, and when a window (this one too) broadcasts a new look.
 pub(super) fn load() { style::set_own_style(saved()); }

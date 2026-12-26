@@ -1,5 +1,5 @@
-//! rust-explorer: a folder window follows its folder. The active folder is looked at again and again rather than watched: an open
-//! handle on it would keep its parent folders from being renamed and its drive from being ejected.
+//! Poll the visible listing, including removable media. The standalone
+//! browser also tracks nested size changes on local fixed disks.
 
 use super::load::load_rows;
 use super::poll::{ScanGuard, View, network_due, network_path, snapshot};
@@ -94,6 +94,9 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     if network && !network_due(LAST_NETWORK_SCAN.get(), now) { return; }
     let zip = in_zip();
     if !network && zip { return; }
+    if !network && cfg!(feature = "explorer11") && IsIconic(h) == 0 {
+        super::size_index::refresh_due(h, &dir);
+    }
     let Some(guard) = ScanGuard::claim(if network { &NETWORK_BUSY } else { &LOCAL_BUSY }) else { return; };
     if network {
         LAST_NETWORK_SCAN.set(Some(now));

@@ -174,6 +174,8 @@ mod imagelist_resize_tests {
             let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 360, 500, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             let lv = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA | LVS_SHAREIMAGELISTS, 0, 0, 340, 480, host, ptr::null_mut(), inst, ptr::null());
             assert!(!lv.is_null());
+            // Use the browser font. The system default at high DPI can exceed both test pitches.
+            put(lv, WM_SETFONT, ui::kept_font(14, 400, ui::ui_face()) as usize, 0);
             let il = ImageList_Create(16, 16, ILC_COLOR32, 4, 4) as isize;
             put(lv, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il);
             let h = || { let mut r: RECT = std::mem::zeroed(); assert_ne!(put(lv, LVM_GETITEMRECT, 0, &mut r as *mut _ as isize), 0); r.bottom - r.top };
@@ -182,7 +184,7 @@ mod imagelist_resize_tests {
             put(lv, LVM_SETVIEW, LV_VIEW_ICON as usize, 0);
             put(lv, LVM_SETVIEW, LV_VIEW_DETAILS as usize, 0);
             put(lv, LVM_SETITEMCOUNT, 40, 0);
-            assert_eq!(h(), 41);
+            assert_eq!(h(), ui::DETAILS_ROW_H + 1);
             let mut sel: LVITEMW = std::mem::zeroed();
             sel.stateMask = LVIS_SELECTED;
             sel.state = LVIS_SELECTED;
@@ -193,7 +195,7 @@ mod imagelist_resize_tests {
             compact::set(true);
             // the state image list alone does not re-measure the rows
             ui::row_height(lv, true);
-            assert_eq!(h(), 41);
+            assert_eq!(h(), ui::DETAILS_ROW_H + 1);
             repitch_details(lv);
             assert_eq!(h(), 29);
             assert_eq!(put(lv, LVM_GETTOPINDEX, 0, 0), top);

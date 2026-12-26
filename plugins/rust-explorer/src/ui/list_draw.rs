@@ -159,7 +159,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let mut x = 0;
             for w in cw {
                 x += w;
-                if x > 1 && x <= cr.right { fill(dc, rc(x - 1, top, x, cr.bottom), pal().line, 0); }
+                if x > 1 && x < cr.right { fill(dc, rc(x - 1, top, x, cr.bottom), pal().line, 0); }
             }
             if n == 0 {
                 // an empty folder says so instead of showing a blank list
@@ -195,9 +195,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let st = c.try_borrow().ok()?;
                 let r = st.rows.get(i)?;
                 let fetch = (r.icon < 0 && !r.hdr).then(|| (st.dir.clone(), r.name.clone(), r.dir));
-                Some((r.name.clone(), r.dir, r.shown_time(), r.size, r.icon, r.hdr, fetch))
+                Some((r.name.clone(), r.dir, r.shown_time(), r.time, r.size, r.icon, r.hdr, fetch))
             });
-            let Some((name, is_dir, time, size, mut icon, hdr, fetch)) = row else { return CDRF_DODEFAULT as isize };
+            let Some((name, is_dir, time, stamp, size, mut icon, hdr, fetch)) = row else { return CDRF_DODEFAULT as isize };
             if let Some((dir, fname, fdir)) = fetch {
                 icon = icon_soon(GetParent(list), &dir, i, &fname, fdir);
             }
@@ -255,7 +255,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             SelectObject(dc, f_det as HFONT);
             let dim = if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim };
             let details = if drives { drive_text(&name, 1) } else { friendly_date(time) };
-            text(dc, &details, rc(x[1] + sc(10), pill.top, x[2] - sc(8), pill.bottom), dim, DT_LEFT);
+            text(dc, &details, rc(x[1] + sc(CELL_LEFT), pill.top, x[2] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT);
             if let Some(cap) = if drives { drive_info(&name).and_then(|d| d.2) } else { None } {
                 // how full the drive is, right of its free space; a column too narrow for both keeps the number
                 let (right, mid) = (x[2] - sc(10), (pill.top + pill.bottom) / 2);
@@ -264,10 +264,13 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 }
             }
             let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };
-            text(dc, &kind, rc(x[2] + sc(10), pill.top, x[3] - sc(8), pill.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
-            if drives || size != SIZE_UNKNOWN { // folders show their size once the background walk has found it
-                let capacity = if drives { drive_text(&name, 3) } else { size_text(size) };
-                text(dc, &capacity, rc(x[3] + sc(10), pill.top, x[3] + cw[3] - sc(14), pill.bottom), dim, DT_LEFT);
+            text(dc, &kind, rc(x[2] + sc(CELL_LEFT), pill.top, x[3] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
+            if cw[3] > 0 {
+                let value = if drives { drive_text(&name, 3) }
+                    else if cfg!(feature = "explorer11") && is_dir && !searching() {
+                        listing::size_index::size_label(&name, stamp, size)
+                    } else if size != SIZE_UNKNOWN { size_text(size) } else { String::new() };
+                text(dc, &value, size_cell(pill, cw[3]), dim, DT_RIGHT);
             }
             SelectObject(dc, of);
             CDRF_SKIPDEFAULT as isize

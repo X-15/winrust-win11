@@ -321,12 +321,14 @@ mod tests {
     #[test]
     fn folders_first_then_by_the_chosen_column() {
         let mut v = vec![r("b.txt", false, 5, 1), r("A", true, 0, 2), r("a.txt", false, 9, 3)];
-        sort_rows(&mut v, 0, true, None);
+        listing::sort_rows_with_order(&mut v, 0, true, None, false);
         assert_eq!(names(&v), ["A", "a.txt", "b.txt"]);
-        sort_rows(&mut v, 3, false, None); // biggest first, the folder still on top
+        listing::sort_rows_with_order(&mut v, 3, false, None, false); // biggest first, the folder still on top
         assert_eq!(names(&v), ["A", "a.txt", "b.txt"]);
-        sort_rows(&mut v, 1, true, None); // oldest first
+        listing::sort_rows_with_order(&mut v, 1, true, None, false); // oldest first
         assert_eq!(names(&v), ["A", "b.txt", "a.txt"]);
+        listing::sort_rows_with_order(&mut v, 3, false, None, true);
+        assert_eq!(names(&v), ["a.txt", "b.txt", "A"]);
     }
 
     #[test]
@@ -348,10 +350,10 @@ mod tests {
             r("z.txt", false, 0, 0), r("a.TXT", false, 0, 0), r("b.png", false, 0, 0),
             r("Makefile", false, 0, 0), r("c.txt", false, 0, 0), r("Docs", true, 0, 0),
         ];
-        sort_rows(&mut v, 2, true, None);
+        listing::sort_rows_with_order(&mut v, 2, true, None, false);
         // folders first; plain files ("Файл") before typed ones; then by extension, same type by name
         assert_eq!(names(&v), ["Docs", "Makefile", "b.png", "a.TXT", "c.txt", "z.txt"]);
-        sort_rows(&mut v, 2, false, None);
+        listing::sort_rows_with_order(&mut v, 2, false, None, false);
         assert_eq!(names(&v), ["Docs", "z.txt", "c.txt", "a.TXT", "b.png", "Makefile"]);
     }
 

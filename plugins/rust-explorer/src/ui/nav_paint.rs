@@ -8,6 +8,14 @@ use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{TRACKMOUSEEVENT, TME_LEAV
 use winrust_common::backbuf::BackBuffer;
 use crate::wm::WM_UI;
 
+// Only resolve known local folders once. Never query network pins during paint.
+fn pin_icon(path: &Path) -> i32 {
+    thread_local!(static KNOWN: HashMap<PathBuf, i32> = pins::known_folders().into_iter()
+        .filter(|f| f.path.to_string_lossy().as_bytes().get(1) == Some(&b':') && known_local_drive(f.path.to_string_lossy().as_bytes()[0]))
+        .map(|f| { let icon = own_icon(&w(&f.path.to_string_lossy())); (f.path, icon) }).collect());
+    KNOWN.with(|k| k.get(path).copied()).unwrap_or_else(|| if path.is_absolute() { folder_index() } else { -1 })
+}
+
 pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     nav_scroll(hwnd, 0); // the window grew or a drive left: back inside the list
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -23,7 +31,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
-    let (f_txt, f_head, f_glyph, f_small) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(12, 600, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(11, 400, ui_face()) as HFONT);
+    let (f_txt, f_head, f_glyph, f_small) = (kept_font(14, 400, ui_face()) as HFONT, kept_font(12, 600, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(11, 400, ui_face()) as HFONT);
     let of = SelectObject(dc, f_txt);
     // where we are = the deepest item that contains the current folder
     let cur = if recent() { RECENT.into() } else { ST.with(|c| c.try_borrow().ok().map(|s| s.dir.to_string_lossy().to_lowercase())).unwrap_or_default() };
@@ -36,14 +44,15 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let spacing = compact::cur();
     NAV.with_borrow(|n| {
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
-        let mut y = sc(8) - NAVSCROLL.get();
-        for (i, it) in n.iter().enumerate() {
+        let narrow = cr.right < sc(188);
+        let icon_x = sc(if narrow { 16 } else { 25 });
+        for (i, it, y) in pane_rows(n, cr.bottom, NAVSCROLL.get()) {
+            if this_pc(&it.path) { fill(dc, rc(sc(12), y, cr.right - sc(12), y + 1), pal().line, 0); }
             if it.path.as_os_str().is_empty() {
                 let drop = pin_hot && i == 0; // the Quick access heading is the drop target for pinning
                 if drop { fill(dc, rc(sc(8), y, cr.right - sc(8), y + sc(spacing.nav_head)), pal().hover, sc(8)); }
                 SelectObject(dc, f_head);
-                text(dc, &it.title.to_uppercase(), rc(sc(18), y + sc(6), cr.right - sc(8), y + sc(spacing.nav_head)), if drop { pal().accent } else { pal().dim }, DT_LEFT);
-                y += sc(spacing.nav_head);
+                text(dc, &it.title, rc(sc(18), y + sc(6), cr.right - sc(8), y + sc(spacing.nav_head)), if drop { pal().accent } else { pal().dim }, DT_LEFT);
                 continue;
             }
             let hgt = nav_h(it);
@@ -53,33 +62,40 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
             if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
             let label = labels::color(&it.path);
-            let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
+            let inset = if it.glyph == FAVORITE_GLYPH || it.cap.is_some() { sc(if narrow { 3 } else { 12 }) } else { 0 }; // below "Favorites"
             let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
             // a drive shows its own coloured icon, as in Explorer; other rows keep their glyph
             let icon = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map_or(-1, drive_icon));
+            let icon = if icon >= 0 { icon } else if is_pin(i) { pin_icon(&it.path) } else { -1 };
             let himl = if icon >= 0 { small_icons() } else { 0 };
             if himl != 0 {
                 let (mut iw, mut ih) = (0, 0);
                 ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-                ImageList_Draw(himl as _, icon, dc, line.left + sc(25) - iw / 2, (line.top + line.bottom - ih) / 2, ILD_TRANSPARENT);
+                ImageList_Draw(himl as _, icon, dc, line.left + icon_x - iw / 2, (line.top + line.bottom - ih) / 2, ILD_TRANSPARENT);
             } else {
                 SelectObject(dc, f_glyph);
-                let ink = label.filter(|_| inset > 0).unwrap_or_else(|| mix(pal().dim, pal().accent, ta));
-                text(dc, it.glyph, rc(line.left + sc(10), line.top, line.left + sc(40), line.bottom), ink, DT_CENTER);
+                let ink = if i == HOME_ROW { 0x4267e9 } else if it.glyph == ONEDRIVE_GLYPH || this_pc(&it.path) { 0xe59a33 } else { label.filter(|_| inset > 0).unwrap_or_else(|| mix(pal().dim, pal().accent, ta)) };
+                text(dc, it.glyph, rc(line.left + icon_x - sc(15), line.top, line.left + icon_x + sc(15), line.bottom), ink, DT_CENTER);
             }
             SelectObject(dc, f_txt);
             let dot = label.filter(|_| inset == 0);
             if let Some(c) = dot { spot(dc, r.right - sc(16), (line.top + line.bottom) / 2, c); }
-            text(dc, &it.title, rc(line.left + sc(48), line.top, r.right - sc(if dot.is_some() { 26 } else { 8 }), line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
+            let pin = is_pin(i) && !narrow && dot.is_none();
+            let start = line.left + sc(if narrow { 31 } else { 48 });
+            text(dc, &it.title, rc(start, line.top, r.right - sc(if dot.is_some() || pin { 26 } else { 4 }), line.bottom), pal().text, DT_LEFT);
+            if pin {
+                SelectObject(dc, kept_font(12, 400, winrust_common::style::icon_face()) as HFONT);
+                text(dc, "\u{E718}", rc(r.right - sc(24), line.top, r.right - sc(4), line.bottom), pal().dim, DT_CENTER);
+            }
             if let Some(drive) = it.cap {
-                let bar = rc(r.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
+                let indent = if narrow { sc(4) } else { sc(48) };
+                let bar = rc(r.left + indent, y + sc(spacing.nav_bar), r.right - sc(10), y + sc(spacing.nav_bar + 4));
                 usage_bar(dc, bar, pal().bg, drive);
                 SelectObject(dc, f_small);
                 text(dc, &free_text(drive), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
             }
             if is_pin(i) && gap == Some(i - FIRST_PIN) { gap_line(dc, y); }
             if is_pin(i) && gap == Some(i + 1 - FIRST_PIN) && !is_pin(i + 1) { gap_line(dc, y + hgt); } // below the last pin
-            y += hgt;
         }
     });
     let grip = hv(4999, NAV_DRAG.get().is_some() || NAV_GRIP_HOT.get());

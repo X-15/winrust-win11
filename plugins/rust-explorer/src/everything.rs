@@ -58,6 +58,8 @@ pub(super) struct Results {
 }
 
 pub(super) fn query(q: &str, max: u32, sizes: bool, sort: u32) -> Option<Results> {
+    // The standalone browser handles sizes locally, even beside an old SDK DLL.
+    if cfg!(feature = "explorer11") { return None; }
     static LIB: OnceLock<Option<Sdk>> = OnceLock::new();
     static LOCK: Mutex<()> = Mutex::new(());
     let sdk = LIB.get_or_init(Sdk::load).as_ref()?;

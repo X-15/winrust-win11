@@ -12,7 +12,7 @@ thread_local! {
 
 /// The window's title for a search with `n` hits; kept, so that the count follows when hits are deleted.
 pub(super) fn show_title(h: HWND, q: &str, n: usize, where_: &str, more: &str, live: bool) {
-    unsafe { SetWindowTextW(h, w(&search_title(q, n, where_, more, live)).as_ptr()) };
+    browser_title(h, search_title(q, n, where_, more, live));
     unsafe { ui::status_dirty(h) }; // it counts the hits, too
     TITLE.set((where_.into(), more.into()));
 }
@@ -138,7 +138,8 @@ mod tests {
         assert_eq!((selected().2, mark()), (vec![path("c")], 1));
         let mut title = [0u16; 200];
         unsafe { GetWindowTextW(host.0, title.as_mut_ptr(), 200) };
-        assert_eq!(wstr(title.as_ptr()), search_title("q", 2, "", "", false));
+        let suffix = if cfg!(feature = "explorer11") { " — Explorer 11" } else { "" };
+        assert_eq!(wstr(title.as_ptr()), format!("{}{suffix}", search_title("q", 2, "", "", false)));
 
         // pictures are kept by row number: with them the hits of a running search wait for its end
         ST.with_borrow_mut(|st| st.thumbs = true);

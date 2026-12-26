@@ -220,7 +220,7 @@ pub(crate) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
 
 /// Wide `\\?\\` path for the file APIs (local drives): deep subfolders pass the MAX_PATH limit. Forward slashes
 /// become backslashes.
-pub(super) fn wide_path(p: &Path) -> Vec<u16> {
+pub(crate) fn wide_path(p: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     let mut out = Vec::new();
     if matches!(p.components().next(), Some(std::path::Component::Prefix(k)) if matches!(k.kind(), std::path::Prefix::Disk(_))) {
@@ -280,7 +280,11 @@ pub(super) fn scan_dir(dir: &[u16], budget: &mut usize, stale: &impl Fn() -> boo
                 }
             }
         }
-        if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
+        if unsafe { FindNextFileW(search.0, &mut data) } == 0 {
+            use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES};
+            if unsafe { GetLastError() } != ERROR_NO_MORE_FILES { return Listed::Unreadable; }
+            break;
+        }
     }
     Listed::Ok(bytes, subs)
 }

@@ -43,7 +43,7 @@ pub(crate) const NORMAL: Spacing = Spacing {
 /// Explorer's "Decrease space between items": tighter rows and gaps, while a row still holds its 16 px icon and a
 /// line of text (22 px card) and a drive row still holds its bar and label (18 px under the bar).
 pub(crate) const COMPACT_SPACING: Spacing = Spacing {
-    details_row_h: 28, card_top: 4, card_bottom: 2,
+    details_row_h: 28, card_top: 2, card_bottom: 2,
     grid_gap_x: 6, grid_gap_y: 2, label_gap: 2,
     nav_head: 24, nav_row: 26, nav_drive: 46, nav_bar: 24,
 };
@@ -63,9 +63,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normal_spacing_is_the_unchanged_default() {
+    fn normal_spacing_matches_explorer_rows() {
         assert_eq!(metrics(false), NORMAL);
-        assert_eq!((NORMAL.details_row_h, NORMAL.nav_row, NORMAL.nav_head), (40, 34, 32));
+        assert_eq!((NORMAL.details_row_h, NORMAL.nav_row, NORMAL.nav_head), (32, 32, 32));
         assert_eq!((NORMAL.grid_gap_x, NORMAL.grid_gap_y, NORMAL.label_gap), (12, 6, 6));
     }
 

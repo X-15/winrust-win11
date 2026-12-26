@@ -20,7 +20,8 @@ pub(crate) const WM_NAV: u32 = WM_APP + 3; // wp: 1 back, 2 forward, 3 propertie
 pub(crate) const WM_UI: u32 = WM_APP + 4; // chrome -> window: wp = action (see Hit), lp = tab index
 pub(crate) const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone>
 pub(crate) const WM_SHELL_SELECT: u32 = WM_APP + 6; // shell RPC thread -> UI: wp = Box<PathBuf>
-pub(crate) const WM_DIRSIZE: u32 = WM_APP + 7; // folder-size worker -> UI: wp = Box<(era, folder name, time, bytes)> (#147)
+pub(crate) const WM_FOLDER_TOTALS: u32 = WM_APP + 50;
+pub(crate) const WM_DIRSIZE: u32 = WM_APP + 7; // folder-size batch waiting, wp = Box<era>
 pub(crate) const WM_SELECT: u32 = WM_APP + 8; // wp = Box<String>: row to select once the window is up (/select)
 pub(crate) const WM_DESKCHANGED: u32 = WM_APP + 9; // something appeared or vanished on the desktop
 pub(crate) const WM_TAB: u32 = WM_APP + 10; // wp = Box<String>: "folder\0file to select" from another rust-explorer
@@ -91,7 +92,8 @@ impl<T> Msg<T> {
 pub(crate) const THUMB: Msg<(u32, usize, isize)> = Msg::new(WM_THUMB);
 pub(crate) const JOB: Msg<crate::jobs::JobDone> = Msg::new(WM_JOB);
 pub(crate) const SHELL_SELECT: Msg<PathBuf> = Msg::new(WM_SHELL_SELECT);
-pub(crate) const DIRSIZE: Msg<(u32, String, u64, u64)> = Msg::new(WM_DIRSIZE);
+pub(crate) const FOLDER_TOTALS: Msg<crate::listing::size_index::Results> = Msg::new(WM_FOLDER_TOTALS);
+pub(crate) const DIRSIZE: Msg<u32> = Msg::new(WM_DIRSIZE);
 pub(crate) const SELECT: Msg<String> = Msg::new(WM_SELECT);
 pub(crate) const TAB: Msg<String> = Msg::new(WM_TAB);
 pub(crate) const RENAMED: Msg<(usize, String)> = Msg::new(WM_RENAMED);
@@ -145,6 +147,7 @@ mod tests {
             ("WM_JOB", WM_JOB),
             ("WM_SHELL_SELECT", WM_SHELL_SELECT),
             ("WM_DIRSIZE", WM_DIRSIZE),
+            ("WM_FOLDER_TOTALS", WM_FOLDER_TOTALS),
             ("WM_SELECT", WM_SELECT),
             ("WM_DESKCHANGED", WM_DESKCHANGED),
             ("WM_TAB", WM_TAB),

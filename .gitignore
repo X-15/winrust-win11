@@ -1,4 +1,5 @@
 target/
+/Explorer11/
 /share
 /ripgrep
 /payload/*.exe

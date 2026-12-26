@@ -236,6 +236,7 @@ fn shell_open(h: HWND, p: PathBuf) {
             let _ = wm::NET.post(hw as isize, (request, dir, Ok(())));
             return;
         }
+        let lead_in = file_preview::before_open(&path);
         // like Explorer: the program starts in the file's folder (games look for files next to it)
         let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
         let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
@@ -247,6 +248,8 @@ fn shell_open(h: HWND, p: PathBuf) {
         // an unassociated file makes Windows show its "How do you want to open this file?" chooser, which lands partly off
         // screen without Explorer as the shell (#191): pull it back in, as the context menu's own dialogs already are
         sh::keep_on_screen(sh::top_windows());
+        // Keep the output awake through VLC's startup, without delaying launch.
+        if lead_in.is_some() { std::thread::sleep(std::time::Duration::from_millis(1200)); }
     });
 }
 
