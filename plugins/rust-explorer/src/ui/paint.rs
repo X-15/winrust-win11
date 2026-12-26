@@ -185,7 +185,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     dropdown(dc, SORT, l.sort, "\u{E8CB}", tip_text(SORT));
     dropdown(dc, VIEW, l.view, "\u{E8FD}", viewmode::title());
     dropdown(dc, PREVIEW_PANE, l.preview, "\u{E8A5}", file_preview::title());
-    dropdown(dc, SIDE, l.side, "\u{E8A1}", t!("Сведения", "Details", de: "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", uk: "Відомості"));
+    dropdown(dc, SIDE, l.side, "\u{E8A1}", t!("Сведения", "Details", ar: "التفاصيل", de: "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", uk: "Відомості"));
     if let Some(first) = l.cmds.first() {
         for x in [first.left - sc(10), l.sort.left - sc(12)] {
             fill(dc, rc(x, sc(102), x + 1, sc(122)), pal().line, 0);
@@ -234,7 +234,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
         if let Some(q) = &searching {
             SelectObject(dc, f_txt);
-            text(dc, &if recent() { recent_label().to_string() } else { tf!("Результаты для «{q}»", "Results for \u{201C}{q}\u{201D}", ja: "「{q}」の検索結果", pt: "Resultados para \u{201C}{q}\u{201D}", zh: "“{q}”的搜索结果", es: "Resultados de «{q}»", de: "Ergebnisse für „{q}“", fr: "Résultats pour « {q} »", tr: "\u{201C}{q}\u{201D} için sonuçlar", tw: "「{q}」的搜尋結果", uk: "Результати для «{q}»") }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
+            text(dc, &if recent() { recent_label().to_string() } else { tf!("Результаты для «{q}»", "Results for \u{201C}{q}\u{201D}", ar: "نتائج “{q}”", ja: "「{q}」の検索結果", pt: "Resultados para \u{201C}{q}\u{201D}", zh: "“{q}”的搜索结果", es: "Resultados de «{q}»", de: "Ergebnisse für „{q}“", fr: "Résultats pour « {q} »", tr: "\u{201C}{q}\u{201D} için sonuçlar", tw: "「{q}」的搜尋結果", uk: "Результати для «{q}»") }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
         } else {
             let mut parts = crumbs_of(&dir);
             if let Some((title, root)) = parts.first_mut() && let Some((drive, _)) = root_display(root) {
