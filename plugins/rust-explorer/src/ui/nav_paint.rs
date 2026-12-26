@@ -181,7 +181,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if let Some((i, y0, moving)) = NAVDRAG.get() {
                 if moving || (y - y0).abs() >= GetSystemMetrics(SM_CYDRAG) {
                     NAVDRAG.set(Some((i, y0, true)));
-                    let gap = in_pane(h, x).then(|| pin_gap(y)); // off the pane: no gap, a release there cancels
+                    let gap = in_pane(h, x, y).then(|| pin_gap(y)); // off the pane: no gap, a release there cancels
                     if NAVGAP.replace(gap) != gap || !moving { InvalidateRect(h, ptr::null(), 0); }
                 }
             }
@@ -198,7 +198,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 // the rows moved under a dragged pin: its gap follows (the wheel gives screen coordinates)
                 let mut pt = POINT { x, y };
                 ScreenToClient(h, &mut pt);
-                NAVGAP.set(in_pane(h, pt.x).then(|| pin_gap(pt.y)));
+                NAVGAP.set(in_pane(h, pt.x, pt.y).then(|| pin_gap(pt.y)));
                 InvalidateRect(h, ptr::null(), 0);
             }
         }
@@ -259,7 +259,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 places::save_nav_w(nav_w_cur());
                 InvalidateRect(h, ptr::null(), 0);
             } else if let Some((i, _, moving)) = NAVDRAG.take() {
-                let gap = NAVGAP.take().filter(|_| in_pane(h, x));
+                let gap = NAVGAP.take().filter(|_| in_pane(h, x, y));
                 ReleaseCapture();
                 InvalidateRect(h, ptr::null(), 0);
                 if !moving {
