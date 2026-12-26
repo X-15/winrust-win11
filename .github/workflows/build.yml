@@ -51,6 +51,8 @@ jobs:
         # Run ARM64 only on main pushes and manual runs to halve Windows runner usage on PRs.
         include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"build","os":"windows-latest","artifact":"WinRust"}]' || '[{"name":"build","os":"windows-latest","artifact":"WinRust"},{"name":"build-arm64","os":"windows-11-arm","artifact":"WinRust-arm64"}]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -58,8 +60,9 @@ jobs:
           workspaces: |
             .
             plugins/rust-search
-          # ARM64 saves its cache only from main, so it does not push out the x64 caches
-          save-if: ${{ matrix.name == 'build' || github.ref == 'refs/heads/main' }}
+          cache-all-crates: true
+          # Save caches only from main so PR branches do not evict main against the 10 GB limit
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check Traditional Chinese labels and placeholders
         run: python -X utf8 scripts/check-zh-tw.py
       - name: Check ADR-0001 300-line file ceiling
