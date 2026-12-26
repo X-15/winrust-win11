@@ -1,3 +1,5 @@
+> **[Build and use Explorer 11](EXPLORER11.md)** · This fork extends WinRust’s file manager. The installer links below refer to upstream WinRust.
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
 <h1 align="center">WinRust</h1>

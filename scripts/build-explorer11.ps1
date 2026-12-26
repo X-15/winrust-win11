@@ -6,7 +6,7 @@ $out = Join-Path $root 'Explorer11'
 $exe = Join-Path $out 'Explorer11.exe'
 Push-Location $root
 try {
-    cargo build --locked --release --target-dir target -p rust-explorer --features explorer11
+    cargo build --locked --release --target-dir target -p rust-explorer --no-default-features --features explorer11
     if ($LASTEXITCODE) { throw 'Explorer 11 build failed' }
     New-Item -ItemType Directory -Force -Path $out | Out-Null
     Copy-Item -LiteralPath 'target\release\rust-explorer.exe' -Destination $exe -Force

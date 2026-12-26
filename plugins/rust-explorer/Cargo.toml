@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [features]
+default = ["explorer11-shell"]
 # A separate browser identity when packaged alongside the installed shell.
 explorer11 = []
 # Use WinRust's window class and taskbar identity at the installed plugin path.
