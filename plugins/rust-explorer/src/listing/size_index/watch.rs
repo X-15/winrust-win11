@@ -1,12 +1,35 @@
-//! Watch just the open folder and its descendants. No service, drive-wide
-//! journal access or elevated handle. A failed watch still permits counting.
+//! Invalidate only the open tree. On Windows a handle to an open child
+//! can prevent its parent from being renamed, even with FILE_SHARE_DELETE.
+//! Subscribe at the first directory below the drive and filter by path
+//! before recording a change. No journal access or elevation is required.
 use super::*;
-use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle};
 use windows_sys::Win32::{
     Foundation::{GetLastError, WAIT_TIMEOUT, ERROR_NOTIFY_ENUM_DIR},
     Storage::FileSystem::*,
     System::IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED},
 };
+
+fn scope(dir: &Path) -> Option<(PathBuf, Vec<u16>)> {
+    if !dir.is_absolute() || drive_of(dir).is_none() { return None; }
+    let base: PathBuf = dir.components().take(3).collect();
+    let mut prefix = Vec::new();
+    for component in dir.strip_prefix(&base).ok()?.components() {
+        let std::path::Component::Normal(name) = component else { return None; };
+        prefix.extend(name.encode_wide());
+        prefix.push(b'\\' as u16);
+    }
+    Some((base, prefix))
+}
+
+fn relative<'a>(path: &'a [u16], prefix: &[u16]) -> Option<&'a [u16]> {
+    use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
+    if prefix.len() >= path.len() { return None; }
+    let (parent, name) = path.split_at(prefix.len());
+    if parent == prefix { return Some(name); }
+    let len = prefix.len() as i32;
+    (unsafe { CompareStringOrdinal(parent.as_ptr(), len, prefix.as_ptr(), len, 1) } == CSTR_EQUAL).then_some(name)
+}
 
 fn records(mut data: &[u8], mut visit: impl FnMut(&[u16], bool)) -> Option<()> {
     while data.len() >= 12 {
@@ -34,10 +57,12 @@ fn observe(index: &Index, ready: impl FnOnce(), live: impl Fn() -> bool) {
     let root = w(&format!("{letter}:\\"));
     // Never hold removable media open while waiting for changes.
     if unsafe { GetDriveTypeW(root.as_ptr()) } != 3 { return ready(); }
+    let Some((base, prefix)) = scope(&index.dir) else { return ready() };
+    if exact::symlink_metadata(&base).map_or(true, |m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0) { return ready(); }
     let Ok(file) = fs::OpenOptions::new().access_mode(FILE_LIST_DIRECTORY)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED | FILE_FLAG_OPEN_NO_RECALL)
-        .open(exact::exact(&index.dir)) else { return ready() };
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED | FILE_FLAG_OPEN_NO_RECALL | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(exact::exact(&base)) else { return ready() };
     let handle = file.as_raw_handle();
     let mut buffer = vec![0u32; 16384];
     let filters = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE;
@@ -70,7 +95,9 @@ fn observe(index: &Index, ready: impl FnOnce(), live: impl Fn() -> bool) {
             }
         }
         let data = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), size_of_val(&buffer[..])) };
-        if data.get(..n as usize).and_then(|b| records(b, |path, gone| index.changed(path, gone))).is_none() {
+        if data.get(..n as usize).and_then(|b| records(b, |path, gone| {
+            if let Some(local) = relative(path, &prefix) { index.changed(local, gone); }
+        })).is_none() {
             index.overflow();
         }
     }
@@ -107,8 +134,22 @@ mod tests {
     }
 
     #[test]
+    fn filter_keeps_only_the_requested_branch_on_component_boundaries() {
+        let (base, prefix) = scope(Path::new(r"C:\Work\Source\demo")).unwrap();
+        assert_eq!(base, Path::new(r"C:\Work"));
+        let included = |s: &str| relative(&s.encode_utf16().collect::<Vec<_>>(), &prefix).map(String::from_utf16_lossy);
+        assert_eq!(included(r"source\DEMO\Docs\a"), Some(r"Docs\a".into()));
+        assert_eq!(included(r"Source\demo2\file"), None);
+        assert_eq!(included(r"Other\demo\file"), None);
+        assert_eq!(included(r"Source\demo"), None);
+        assert!(scope(Path::new(r"\\server\share\Docs")).is_none());
+    }
+
+    #[test]
     fn deep_edits_are_reported_and_the_directory_handle_is_released() {
-        let dir = env::temp_dir().join(format!("Explorer11-watch-{}", std::process::id()));
+        let parent = env::temp_dir().join(format!("Explorer11-watch-{}", std::process::id()));
+        fs::create_dir(&parent).unwrap();
+        let dir = parent.join("listing");
         fs::create_dir(&dir).unwrap();
         let nested = dir.join(r"Résumé 音楽\one\two");
         fs::create_dir_all(&nested).unwrap();
@@ -130,12 +171,12 @@ mod tests {
             if handle.is_finished() || start.elapsed() > Duration::from_secs(3) { break false; }
             std::thread::sleep(Duration::from_millis(25));
         };
-        let renamed = dir.with_file_name(format!("Explorer11-watch-moved-{}", std::process::id()));
-        let moved = fs::rename(&dir, &renamed);
+        let renamed = parent.with_file_name(format!("Explorer11-watch-moved-{}", std::process::id()));
+        let moved = fs::rename(&parent, &renamed);
         live.store(false, Relaxed);
         handle.join().unwrap();
-        fs::remove_dir_all(if moved.is_ok() { &renamed } else { &dir }).unwrap();
-        moved.expect("watch must allow renaming the folder");
+        fs::remove_dir_all(if moved.is_ok() { &renamed } else { &parent }).unwrap();
+        moved.expect("watch must allow renaming the parent");
         assert!(changed);
     }
 }
