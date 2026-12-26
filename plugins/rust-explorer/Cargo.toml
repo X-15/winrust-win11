@@ -7,6 +7,8 @@ license = "MIT OR Apache-2.0"
 [features]
 # A separate browser identity when packaged alongside the installed shell.
 explorer11 = []
+# Use WinRust's window class and taskbar identity at the installed plugin path.
+explorer11-shell = ["explorer11"]
 
 [dependencies]
 webview2-com = "0.39.1"

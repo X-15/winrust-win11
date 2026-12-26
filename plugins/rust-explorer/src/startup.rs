@@ -3,8 +3,10 @@
 
 use super::*;
 
-// Folder handoff and tab drag must never target the other edition's window.
-pub(super) const BROWSER_CLASS: &str = if cfg!(feature = "explorer11") { "WinRustExplorer11" } else { "RustExplorer" };
+// Topbar recognizes the installed handler by its original window class.
+// The side-by-side build keeps its own handoff and tab drag targets.
+pub(super) const STANDALONE: bool = cfg!(all(feature = "explorer11", not(feature = "explorer11-shell")));
+pub(super) const BROWSER_CLASS: &str = if STANDALONE { "WinRustExplorer11" } else { "RustExplorer" };
 
 pub(crate) fn browser_title(h: HWND, mut title: String) {
     if cfg!(feature = "explorer11") { title.push_str(" — Explorer 11"); }

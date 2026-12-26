@@ -148,7 +148,7 @@ fn main() {
         if bin { sh::init(); return recycle::run(); } // OLE: for dragging out
         let inst = GetModuleHandleW(ptr::null());
         let cls = w(BROWSER_CLASS);
-        if cfg!(feature = "explorer11") && !desktop { SetCurrentProcessExplicitAppUserModelID(w("WinRust.Explorer11.Custom").as_ptr()); }
+        if STANDALONE && !desktop { SetCurrentProcessExplicitAppUserModelID(w("WinRust.Explorer11.Custom").as_ptr()); }
         if desktop {
             // a Progman window of ours up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
             winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
