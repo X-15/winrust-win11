@@ -134,6 +134,14 @@ mod tests {
             let mut origin = POINT::default();
             GetWindowRect(h, &mut outer);
             ClientToScreen(h, &mut origin);
+            let style = GetWindowLongW(h, GWL_STYLE) as u32;
+            SetWindowLongW(h, GWL_STYLE, (style & !WS_OVERLAPPEDWINDOW) as i32);
+            for m in [WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSEMOVE] {
+                assert_eq!(window_frame(h, m, HTCLOSE as usize, 0), None);
+            }
+            SetWindowLongW(h, GWL_STYLE, style as i32);
+            assert_eq!(window_frame(h, WM_NCLBUTTONDOWN, HTCLOSE as usize, 0), Some(0));
+            window_frame(h, WM_NCLBUTTONUP, HTCLIENT as usize, 0);
             DestroyWindow(h);
             UnregisterClassW(name.as_ptr(), instance);
             assert!((0..=2).contains(&(origin.y - outer.top)), "native caption left above tabs");

@@ -81,6 +81,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         let term = CreatePopupMenu();
         menu::item(term, 17, "\u{E756}", t!("Открыть командную строку здесь", "Open cmd here", ar: "فتح cmd هنا", ja: "ここでコマンド プロンプトを開く", pt: "Abrir cmd aqui", zh: "在此处打开命令提示符", es: "Abrir cmd aquí", de: "Eingabeaufforderung hier öffnen", fr: "Ouvrir l’invite de commandes ici", tr: "cmd'yi burada aç", tw: "在此處開啟命令提示字元", uk: "Відкрити командний рядок тут", pl: "Otwórz tutaj cmd"), false);
         menu::item(term, 33, "\u{E7EF}", cmd_admin_label(), false);
+        menu::item(term, 70, "\u{E756}", ps_label(), false);
         menu::item(term, 34, "\u{E7EF}", ps_admin_label(), false);
         if wt().is_some() { menu::item(term, 18, "\u{E756}", term_label(), false); }
         if code().is_some() { menu::item(term, 19, "\u{E943}", code_label(), false); }
@@ -223,13 +224,11 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         16 => toggle_show_hidden(), // the reload below lists them
         66 => toggle_show_system(),
         17 => open_cmd(&dir),
+        70 => return open_ps(h, &dir),
         33 | 34 => return open_admin(h, &dir, id == 34),
         35 => return winrust_common::settings::open("ms-settings:display"),
         36 => return winrust_common::settings::open("ms-settings:personalization"),
-        20..=23 | 30 | 31 if !desk() && ui::searching() => { // the hits in place: a reload would close the search
-            let (col, asc) = if id < 30 { (id as usize - 20, SORT_ASC.load(Relaxed)) } else { (SORT_COL.load(Relaxed), id == 30) };
-            return sort_column(h, ST.with_borrow(|st| st.list), col, asc);
-        }
+        20..=23 | 30 | 31 if !desk() => return ui::apply_sort_choice(h, id),
         20..=23 => { SORT_COL.store(id as usize - 20, Relaxed); folders::remember_sort(h, &dir); } // the reload below sorts again
         30 | 31 => { SORT_ASC.store(id == 30, Relaxed); folders::remember_sort(h, &dir); }
         65 => folders::sort_everywhere(h),
@@ -321,7 +320,7 @@ mod tests {
         let bg_ids: &[usize] = &[
             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
             20, 21, 22, 23, 30, 31, 32, 33, 34, 35, 36, 40, 41, 42, 43, 44,
-            45, 46, 47, 48, 49, 57, 58, 60, 61, 62, 63, 64, 65, 66, 90, 91,
+            45, 46, 47, 48, 49, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 90, 91,
         ];
         for &id in bg_ids {
             assert!(!(viewmode::FIRST..=viewmode::CHECKS).contains(&id), "bg_menu id {id} collides with viewmode");

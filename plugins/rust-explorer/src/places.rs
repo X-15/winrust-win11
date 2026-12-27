@@ -104,10 +104,29 @@ pub(super) fn parse_sort(s: &str) -> Option<(usize, bool)> {
     (c <= 3).then_some((c, a == "1"))
 }
 
+// SetWindowPlacement can bypass WM_GETMINMAXINFO when restoring an older profile.
+fn fit_saved_frame(r: &mut RECT) {
+    let min = ui::minimum_frame();
+    r.right = r.right.max(r.left.saturating_add(min.x));
+    r.bottom = r.bottom.max(r.top.saturating_add(min.y));
+}
+
+#[test]
+fn restored_frame_respects_minimum_on_secondary_monitors() {
+    let mut r = RECT { left: -1024, top: 50, right: -824, bottom: 200 };
+    fit_saved_frame(&mut r);
+    let min = ui::minimum_frame();
+    assert_eq!((r.left, r.top, r.right - r.left, r.bottom - r.top), (-1024, 50, min.x, min.y));
+    r.right += 100;
+    fit_saved_frame(&mut r);
+    assert_eq!(r.right - r.left, min.x + 100);
+}
+
 /// The saved place, if it is still on a monitor (one may have been unplugged since).
 pub(super) fn saved_place() -> Option<(bool, RECT)> {
     use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
-    let (max, r) = parse_place(&fs::read_to_string(place_file()).ok()?)?;
+    let (max, mut r) = parse_place(&fs::read_to_string(place_file()).ok()?)?;
+    fit_saved_frame(&mut r);
     (!unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) }.is_null()).then_some((max, r))
 }
 
