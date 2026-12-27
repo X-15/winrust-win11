@@ -428,6 +428,17 @@ mod bar_tests {
     }
 
     #[test]
+    fn stale_fullscreen_frame_does_not_reserve_the_taskbar_twice() {
+        let screen = [0, 0, 3840, 2160];
+        let work = [0, 0, 3840, 2076];
+        for fitted in [work, [-12, -12, 3852, 2088]] {
+            assert_eq!(super::trim_reserved_edges(fitted, screen, screen, work), fitted);
+            assert_eq!(super::trim_reserved_edges(fitted, work, screen, work), fitted);
+        }
+        assert_eq!(super::trim_reserved_edges(screen, screen, screen, work), work);
+    }
+
+    #[test]
     fn trims_visible_top_overlap_without_removing_invisible_resize_border() {
         let screen = [0, 0, 1920, 1080];
         let work = [0, 60, 1920, 1080];

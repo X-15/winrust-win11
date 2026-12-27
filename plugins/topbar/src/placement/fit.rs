@@ -31,6 +31,11 @@ pub(crate) fn maximized_rect(r: RECT, old: RECT, want: RECT, fx: i32, fy: i32, r
 /// Trim observable overlap at an edge that a bar reserved. The outer rect includes invisible resize borders,
 /// so move each offending edge by the amount its visible frame crosses the reservation.
 pub(crate) fn trim_reserved_edges(outer: [i32; 4], visible: [i32; 4], screen: [i32; 4], work: [i32; 4]) -> [i32; 4] {
+    // During maximize, DWM can still describe the previous frame after USER32
+    // has fitted the window. Wait for the next tick instead of trimming twice.
+    if visible[0] < outer[0] || visible[1] < outer[1] || visible[2] > outer[2] || visible[3] > outer[3] {
+        return outer;
+    }
     let mut r = outer;
     for i in 0..2 {
         if work[i] > screen[i] && visible[i] < work[i] {
