@@ -1,6 +1,12 @@
 # Explorer 11 for WinRust
 
-This fork extends [WinRust](https://github.com/HuhDept/WinRust) with a Windows 11 style file manager. The release badges and installer links in the original WinRust documentation point to the upstream edition. Build this checkout to use the changes here.
+This fork extends [WinRust](https://github.com/HuhDept/WinRust) with a Windows 11 style file manager. The release badges and installer links in the original WinRust documentation point to the upstream edition. Get the [Windows x64 installer from this fork](https://github.com/X-15/winrust-win11/releases/latest) or build this checkout.
+
+## Install or update
+
+Save work and close file manager windows before running the unsigned installer. Choose **File manager** alone to keep your Windows desktop, or **Explorer replacement** with Topbar for the standard WinRust desktop. Review the selected components before confirming. The upstream update channel remains active and can replace this build.
+
+The [primary shell preview](docs/primary-shell-preview.md) is a separate download for isolated testing. The installer does not configure Custom User Interface policy or upgrade a primary-shell test installation. Restore the original policy and startup configuration before switching from the preview to the regular installer.
 
 ## Run beside the installed shell
 

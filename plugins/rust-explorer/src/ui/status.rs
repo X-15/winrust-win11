@@ -1,6 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
-use winrust_common::{tf};
+use winrust_common::{backbuf::BackBuffer, tf};
 
 /// Repaints the strip left of the list. The main window draws it, with a piece of the header when the list shows details,
 /// so a list that changes its view leaves the old piece there.
@@ -30,10 +30,14 @@ pub(crate) unsafe fn selection_counts(s: &State) -> (usize, u64, bool) {
 /// Item / selection counts and the sort order, along the bottom edge.
 pub unsafe fn paint_status(h: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
-    let dc = BeginPaint(h, &mut ps);
+    let wdc = BeginPaint(h, &mut ps);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
-    // The window paints the left margin. The file list fills up to the scrollbar.
+    // off screen first: a running copy repaints this five times a second, and the plain ground was seen before its glow and text
+    thread_local!(static FRAME: BackBuffer = const { BackBuffer::new() });
+    let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
+    if dc.is_null() { EndPaint(h, &ps); return; }
+    // The window paints the left margin. The list and its header paint the right one, before the scrollbar.
     let (top, bottom) = (sc(CHROME_H), cr.bottom - sc(STATUS_H));
     let nav = NAVWND.get() as HWND;
     let mut nw = sc(clamp_nav_w(nav_w_vis().round() as i32, cr.right, SCALE.get()));
@@ -62,6 +66,7 @@ pub unsafe fn paint_status(h: HWND) {
             MapWindowPoints(list, h, &mut m as *mut RECT as *mut POINT, 2);
             draw_marquee(dc, rc(nw, top, right, bottom), m);
         }
+        BitBlt(wdc, nw, top, right - nw, bottom - top, dc, nw, top, SRCCOPY);
     }
 
     let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
@@ -103,6 +108,7 @@ pub unsafe fn paint_status(h: HWND) {
         SelectObject(dc, of);
         DeleteObject(f);
     }
+    BitBlt(wdc, 0, strip.top, cr.right, sc(STATUS_H), dc, 0, strip.top, SRCCOPY);
     EndPaint(h, &ps);
 }
 
