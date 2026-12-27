@@ -1,8 +1,8 @@
-//! Clean-VM pilot. No installation, policy edits, process termination or
-//! autostart replay. Only a one-use ticket can select the custom desktop.
+//! Per-user shell with explicit trial, promotion and failed-start fallback.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod trial;
+mod session;
 use std::{path::{Path, PathBuf}, process::{Child, Command}, thread, time::{Duration, Instant}};
 use windows_sys::Win32::{
     Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND},
@@ -52,9 +52,9 @@ fn report(message: &str) {
 }
 
 fn rescue() {
-    report(t!("Пробный запуск остановлен. Сохраните работу и выйдите из системы через Ctrl+Alt+Del. При следующем входе запустится Проводник.",
-        "The shell trial stopped. Save your work and sign out using Ctrl+Alt+Del. Windows Explorer will start at the next sign-in.",
-        zh: "试用已停止。请保存工作并按 Ctrl+Alt+Del 注销。下次登录时将启动 Windows 文件资源管理器。", tw: "試用已停止。請儲存工作並按 Ctrl+Alt+Del 登出。下次登入時將啟動 Windows 檔案總管。", de: "Der Test wurde beendet. Speichern Sie Ihre Arbeit und melden Sie sich mit Strg+Alt+Entf ab. Beim nächsten Anmelden startet Windows-Explorer."));
+    report(t!("Оболочка остановлена. Сохраните работу и выйдите из системы через Ctrl+Alt+Del. При следующем входе запустится Проводник.",
+        "The custom shell stopped. Save your work and sign out using Ctrl+Alt+Del. Windows Explorer will start at the next sign-in.",
+        zh: "自定义外壳已停止。请保存工作并按 Ctrl+Alt+Del 注销。下次登录时将启动 Windows 文件资源管理器。", tw: "自訂殼層已停止。請儲存工作並按 Ctrl+Alt+Del 登出。下次登入時將啟動 Windows 檔案總管。", de: "Die benutzerdefinierte Shell wurde beendet. Speichern Sie Ihre Arbeit und melden Sie sich mit Strg+Alt+Entf ab. Beim nächsten Anmelden startet Windows-Explorer."));
 }
 
 fn windows() {
@@ -111,11 +111,13 @@ impl Part {
 fn desktop() -> HWND { window("Progman", Some("rs-desktop")) }
 fn bar() -> HWND { window("topbar", None) }
 
-fn trial_session(dir: &Path) {
+fn run_session(dir: &Path, session: session::Session) {
     let start = Instant::now();
     let Some(mut desk) = Part::new(dir.join("rust-explorer.exe"), &["--desktop"], "Progman") else { return windows() };
-    let Some(mut taskbar) = Part::new(dir.join("topbar.exe"), &[], "topbar") else { return rescue() };
+    let Some(mut taskbar) = Part::new(dir.join("topbar.exe"), &[], "topbar") else { return session.fail() };
     let mut tested = false;
+    let mut confirmed = false;
+    let mut healthy_since = None;
     let mut browser: Option<Child> = None;
     loop {
         if unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 } { return; }
@@ -125,14 +127,14 @@ fn trial_session(dir: &Path) {
                 Action::Running => {}
                 Action::Wait => ready = false,
                 Action::Stop => return,
-                _ => return rescue(),
+                _ => return session.fail(),
             }
         }
         if !tested {
-            if start.elapsed() >= Duration::from_secs(20) { return rescue(); }
+            if start.elapsed() >= Duration::from_secs(20) { return session.fail(); }
             if let Some(files) = &mut browser {
                 if unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 } { return; }
-                if !matches!(files.try_wait(), Ok(None)) { return rescue(); }
+                if !matches!(files.try_wait(), Ok(None)) { return session.fail(); }
                 if ready && visible_and_ready(owned_window("RustExplorer", files.id()), files.id()) {
                     tested = true;
                     browser = None;
@@ -144,8 +146,20 @@ fn trial_session(dir: &Path) {
                     let runtime = launch::system_program("ShellAppRuntime.exe");
                     if Path::new(&runtime).is_file() { let _ = Command::new(runtime).spawn(); }
                 }
+                if session.persistent {
+                    tested = true;
+                    continue;
+                }
                 browser = component(&desk.exe, &["--new-window", "shell:MyComputerFolder"]);
-                if browser.is_none() { return rescue(); }
+                if browser.is_none() { return session.fail(); }
+            }
+        }
+        if tested && !confirmed {
+            if !ready {
+                healthy_since = None;
+            } else if healthy_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(30) {
+                if !session.confirm() { return session.fail(); }
+                confirmed = true;
             }
         }
         thread::sleep(Duration::from_millis(if tested { 1500 } else { 350 }));
@@ -169,18 +183,19 @@ fn main() {
         if GetLastError() == ERROR_ALREADY_EXISTS { return; }
     }
     if settings::explorer_shell() || !desktop().is_null() || !bar().is_null() { return; }
-    let ticket = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-        .filter(|p| p.is_absolute()).map(|p| p.join(r"WinRust Win11\trial.once"));
-    if !ticket.is_some_and(|p| trial::consume(&p)) || !policy::preview_policy()
+    let root = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        .filter(|p| p.is_absolute()).map(|p| p.join("WinRust Win11"));
+    let Some(session) = root.and_then(|p| session::Session::begin(p, &dir)) else { return windows() };
+    if !policy::preview_policy()
         || reg::exists(r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon", Some("Shell"))
         || reg::exists(r"HKLM\SOFTWARE\Microsoft\PolicyManager\current\device\WindowsLogon", Some("OverrideShellProgram"))
         || reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1)
         || reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1)
         || policy::read_shell_policy().no_set_taskbar
-        || !["rust-explorer.exe", "topbar.exe"].iter().all(|n| dir.join(n).is_file()) {
+        || !session.verified(&dir) {
         return windows();
     }
-    trial_session(&dir);
+    run_session(&dir, session);
 }
 
 #[test]

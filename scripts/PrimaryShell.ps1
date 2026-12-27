@@ -2,6 +2,7 @@
 [CmdletBinding(DefaultParameterSetName='Check')]
 param(
     [Parameter(Mandatory,ParameterSetName='Arm')][switch]$ArmOnce,
+    [Parameter(Mandatory,ParameterSetName='Enable')][switch]$Enable,
     [Parameter(Mandatory,ParameterSetName='Cancel')][switch]$Cancel,
     [switch]$Json
 )
@@ -11,6 +12,9 @@ $principal=[Security.Principal.WindowsPrincipal]::new($identity)
 $elevated=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $ticketRoot=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WinRust Win11'
 $ticket=Join-Path $ticketRoot 'trial.once'
+$passed=Join-Path $ticketRoot 'passed'
+$enabled=Join-Path $ticketRoot 'enabled'
+$starting=Join-Path $ticketRoot 'starting'
 $dir=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WinRust Win11'
 $hostPath=Join-Path $dir 'WinRustShell.exe'
 $files=@('WinRustShell.exe','WinRustRecovery.exe','rust-explorer.exe','topbar.exe')
@@ -26,10 +30,12 @@ function Assert-TicketLocation {
 }
 if ($Cancel) {
     Assert-TicketLocation
-    if (Test-Path -LiteralPath $ticket) {
-        $item=Get-Item -LiteralPath $ticket -Force
-        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected ticket type.' }
-        [IO.File]::Delete($ticket)
+    foreach ($path in $ticket,$starting,$enabled,$passed) {
+        if (Test-Path -LiteralPath $path) {
+            $item=Get-Item -LiteralPath $path -Force
+            if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected ticket type.' }
+            [IO.File]::Delete($path)
+        }
     }
     Write-PreviewReport ([pscustomobject]@{Action='cancel'; TicketPresent=(Test-Path -LiteralPath $ticket); PolicyChanged=$false})
     return
@@ -79,6 +85,9 @@ foreach ($name in $running) {
 }
 if ('explorer' -notin $running) { $issues.Add('no-windows-session') }
 if (Test-Path -LiteralPath $ticket) { $issues.Add('ticket-exists') }
+if (Test-Path -LiteralPath $starting) { $issues.Add('unconfirmed-start') }
+if (Test-Path -LiteralPath $enabled) { $issues.Add('already-enabled') }
+if (!$Enable -and (Test-Path -LiteralPath $passed)) { $issues.Add('trial-passed') }
 foreach ($name in $files) {
     if (-not (Test-Path -LiteralPath (Join-Path $dir $name) -PathType Leaf)) { $issues.Add("missing-$name") }
 }
@@ -106,6 +115,20 @@ if (Test-Path -LiteralPath $dir) {
     }
 }
 $action='check'
+if ($Enable) {
+    Assert-TicketLocation
+    if (!(Test-Path -LiteralPath $passed -PathType Leaf)) { $issues.Add('trial-required') }
+    elseif (!$issues.Count) {
+        $receipt=Get-Item -LiteralPath $passed -Force
+        if (($receipt.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $receipt.Length -gt 65536 -or
+            (Get-FileHash -LiteralPath $passed).Hash -ne (Get-FileHash -LiteralPath $manifest).Hash) {
+            $issues.Add('trial-build-mismatch')
+        } else {
+            [IO.File]::Move($passed,$enabled)
+            $action='enabled'
+        }
+    }
+}
 if ($ArmOnce -and !$issues.Count) {
     Assert-TicketLocation
     [void][IO.Directory]::CreateDirectory($ticketRoot)
@@ -119,7 +142,8 @@ if ($ArmOnce -and !$issues.Count) {
 }
 Write-PreviewReport ([pscustomobject]@{
     Action=$action; Policy=$policy; AutoRestartShell=$auto; ActivePrograms=$running
-    Blockers=$issues.ToArray(); ReadyForLabTrial=($issues.Count -eq 0 -and !$ArmOnce)
+    Blockers=$issues.ToArray(); ReadyForLabTrial=($issues.Count -eq 0 -and !$ArmOnce -and !$Enable)
+    Persistent=(Test-Path -LiteralPath $enabled); TrialPassed=(Test-Path -LiteralPath $passed)
     TicketPresent=(Test-Path -LiteralPath $ticket); PolicyChanged=$false
 })
-if ($ArmOnce -and $issues.Count) { exit 2 }
+if (($ArmOnce -or $Enable) -and $issues.Count) { exit 2 }

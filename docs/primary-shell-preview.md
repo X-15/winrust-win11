@@ -1,6 +1,6 @@
-# WinRust primary shell · single-session lab preview
+# WinRust primary shell · trial and persistent sign-in
 
-**Use a disposable Windows 11 Pro x64 VM with a checkpoint, a new standard local test account and a separate local administrator.** This is an unsigned development build. Keep it off an existing WinRust installation. Real sign-in, device compatibility and automatic policy rollback are still unverified.
+**Use a disposable Windows 11 Pro x64 VM with a checkpoint, a new standard local test account and a separate local administrator.** This is an unsigned development build. Keep it off an existing WinRust installation. Real sign-in and device compatibility still need verification. Policy restoration is manual.
 
 The host runs the preview desktop and Topbar directly. It checks the owning process and responsiveness of both windows, opens This PC and allows two restarts per component before asking you to sign out. A hung window triggers the same escape prompt. Sign-out ends the trial. A ticket expires in one hour and is consumed before either component starts.
 
@@ -10,7 +10,7 @@ The pilot does not install a service, change folder associations, edit policy, t
 
 1. Confirm that you can sign in to the separate administrator account and revert the VM checkpoint. Keep a second copy of **WinRustRecovery.exe** outside the preview directory.
 2. Before sign-in, cancel an armed trial with `.\PrimaryShell.ps1 -Cancel` as the test user. During the trial, save work and use Ctrl+Alt+Del to sign out. The next unarmed sign-in requests Windows Explorer.
-3. If the desktop is blank, use Ctrl+Alt+Del, Task Manager, Run new task and open the recovery copy as the test user without elevation. It clears the ticket and requests Explorer when neither WinRust surface is present. If an existing desktop is still active, sign out. Recovery never force-closes processes.
+3. If the desktop is blank, use Ctrl+Alt+Del, Task Manager, Run new task and open the recovery copy as the test user without elevation. It clears trial, pending and persistent state and requests Explorer when neither WinRust surface is present. If an existing desktop is still active, sign out. Recovery never force-closes processes.
 4. **To permanently undo the test**, use the other administrator account to restore the test user's Custom User Interface policy to its original state, then sign in again and verify the Windows taskbar and folders. If recovery fails, restore the checkpoint. Keep the host installed until policy restoration is verified.
 
 An unarmed host launching Windows is a fallback. It does not remove the policy. The legacy rs-shell disable command affects a different setting.
@@ -22,7 +22,16 @@ An unarmed host launching Windows is a fallback. It does not remove the policy. 
 3. Set that test account's [Custom User Interface](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-winlogon#customshell) to the full executable path `C:\Program Files\WinRust Win11\WinRustShell.exe` with no arguments. Leave Microsoft's files and machine-wide settings intact.
 4. Sign in once without a ticket. Confirm Windows Explorer is usable. If this fails, use recovery above and stop. In normal 64-bit PowerShell as the test user, run `.\PrimaryShell.ps1 -Json` from the directory. This inspects visible settings and tasks. A clean result still requires checking the effective policy and recovery account separately.
 5. Only after those checks pass, run `.\PrimaryShell.ps1 -ArmOnce` and sign out. Sign in again within an hour. Expect a single desktop, a single taskbar and a responsive This PC window. Check Win+E, Start, Win+D, Settings, tray, previews and normal app permissions.
-6. Sign out and confirm that the next sign-in opens Windows. Restore policy as described above before removing the preview. Record observed timings and failures. Repeat the missing-host and crash scenarios only on a restorable VM.
+6. Leave the desktop and Topbar responsive for 30 seconds after This PC opens. Check that `.PrimaryShell.ps1 -Json` shows `TrialPassed`. Sign out and confirm that the next sign-in opens Windows Explorer.
+7. From that Windows session, run `.PrimaryShell.ps1 -Enable -Json` as the same standard user. Check for `Persistent` set to true. This consumes the successful trial for this specific build. Sign in twice, waiting at least 30 seconds on each desktop. Persistent mode skips the automatic This PC window.
+8. To return to Explorer, run `.PrimaryShell.ps1 -Cancel` or WinRustRecovery.exe and sign out. Verify the next Windows session, restore the original user policy and only then remove the files.
+
+## Failure drills
+
+- The host verifies all four executable hashes at startup. The manifest checks consistency only. Obtain the package from a trusted source.
+- Each persistent sign-in moves the enabled file to `starting` before launching components. Thirty seconds of healthy operation moves it back. An interrupted startup leaves the next sign-in in Windows fallback. A detected failure after confirmation also revokes persistent mode. Run `-Cancel` to clear stale state before retrying a trial.
+- Test missing components, failed startup, a hung taskbar and recovery on the checkpointed VM. If the policy target itself goes missing, its fallback code cannot run. Restore the policy from the separate administrator account or revert the VM.
+- Existing installs can have conflicting rs-overlay, reshell and topbar tasks, ReplaceExplorer and a machine-wide AutoRestartShell override. The checker refuses promotion in that state. Keep existing tasks and system settings intact during VM tests.
 
 ## File manager regression checks
 

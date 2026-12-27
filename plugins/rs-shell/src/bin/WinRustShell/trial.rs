@@ -1,5 +1,4 @@
-//! A trial is consumed before any UI starts. There is deliberately no
-//! persistent "keep" setting until independent policy rollback is proven.
+//! A single-use trial must reach a responsive desktop before promotion.
 use std::{fs, path::Path, time::Duration};
 
 pub const TOKEN: &[u8] = b"winrust-preview-v1";

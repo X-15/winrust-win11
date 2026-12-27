@@ -26,7 +26,7 @@ function Get-Process {
     param($Name)
     [pscustomobject]@{ProcessName='explorer';SessionId=[Diagnostics.Process]::GetCurrentProcess().SessionId}
 }
-''' + source[source.index('$hostPath='):]
+''' + source[source.index('$passed='):source.index('$dir=')] + source[source.index('$hostPath='):]
     ps = ps[:ps.index('$users=')] + r'''
 $users='user'
 $machine='machine'
@@ -78,11 +78,23 @@ def main():
             return state
 
         assert run()['ReadyForLabTrial']
+        assert 'trial-required' in run('-Enable', code=2)['Blockers']
         assert run('-ArmOnce')['TicketPresent']
         assert (lab / 'ticket/trial.once').read_bytes() == b'winrust-preview-v1'
         assert 'ticket-exists' in run('-ArmOnce', code=2)['Blockers']
         assert not run('-Cancel')['TicketPresent']
         assert not run('-Cancel')['TicketPresent']
+        receipt = lab / 'ticket/passed'
+        receipt.write_bytes(b'old build')
+        assert 'trial-build-mismatch' in run('-Enable', code=2)['Blockers']
+        receipt.write_bytes((kit / 'SHA256SUMS.txt').read_bytes())
+        assert run()['TrialPassed']
+        assert run('-Enable')['Persistent']
+        assert 'already-enabled' in run('-ArmOnce', code=2)['Blockers']
+        (lab / 'ticket/enabled').rename(lab / 'ticket/starting')
+        assert 'unconfirmed-start' in run('-ArmOnce', code=2)['Blockers']
+        run('-Cancel')
+        assert run()['ReadyForLabTrial']
         (lab / 'conflict').touch()
         assert 'task-rs-overlay' in run('-ArmOnce', code=2)['Blockers']
         (lab / 'other').touch()
