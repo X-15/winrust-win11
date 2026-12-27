@@ -25,7 +25,7 @@ mod layout;
 mod paint;
 mod win11;
 use win11::*;
-pub(crate) use win11::{window_frame, sort_menu, build_sort_menu};
+pub(crate) use win11::{window_frame, sort_menu, build_sort_menu, apply_sort_choice, minimum_frame};
 mod status;
 mod tips;
 mod chrome;
@@ -145,7 +145,7 @@ pub(crate) fn search_scope() -> crate::finding::SearchScope { SEARCH_SCOPE.get()
 pub(crate) fn set_search_scope(s: crate::finding::SearchScope) { SEARCH_SCOPE.set(s); }
 
 pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(String, i32)> {
-    if !(asking() || searching() && !recent()) { return None; }
+    if !crate::edits::show_search_scope() { return None; }
     let label = crate::finding::scope_chip_label(search_scope(), dir);
     let dc = GetDC(chrome);
     if dc.is_null() { return None; }
