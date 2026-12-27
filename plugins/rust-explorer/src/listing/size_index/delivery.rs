@@ -3,7 +3,8 @@
 use super::*;
 use std::collections::HashMap;
 
-pub(crate) const TIMER: usize = 17;
+pub(crate) const TIMER: usize = 19;
+const _: () = assert!(TIMER != crate::listing::pictures::DRAIN_TIMER && TIMER != crate::thumbicons::DRAIN_TIMER);
 struct Batch { era: u32, values: HashMap<String, (u64, u64)> }
 static READY: Mutex<Option<Batch>> = Mutex::new(None);
 

@@ -69,6 +69,7 @@ pub(crate) fn incomplete(row: &Row) -> bool {
 }
 
 pub(crate) fn label(name: &str, stamp: u64, size: u64) -> String {
+    if size == SIZE_UNKNOWN && smart::enabled() { return smart::preview(name).unwrap_or_default(); }
     let normal = || if size == SIZE_UNKNOWN { String::new() } else { size_text(size) };
     let Some(index) = current(dir_size_era()) else { return normal() };
     let count = index.counts.try_lock().ok().and_then(|rows| rows.get(name).filter(|c| c.stamp == stamp).cloned());

@@ -3,6 +3,7 @@
 use super::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TRACKMOUSEEVENT, TrackMouseEvent, TME_LEAVE, TME_NONCLIENT};
 
+pub(super) const EXTRACT_ALL: i32 = 21;
 pub(super) const SORT: i32 = 17;
 pub(super) const SHARE: i32 = 18;
 
@@ -147,17 +148,19 @@ pub(super) unsafe fn dropdown(dc: HDC, key: i32, r: RECT, glyph: &str, title: &s
     if r.right <= r.left { return; }
     let wide = r.right - r.left > sc(44);
     let toggle = matches!(key, SIDE | PREVIEW_PANE);
-    let on = (key == SIDE && crate::details::enabled()) || (key == PREVIEW_PANE && file_preview::enabled());
+    let on = (key == SIDE && crate::details::enabled())
+        || (key == PREVIEW_PANE && file_preview::enabled() && file_preview::visible_width() > 0);
+    let chevron = !toggle && key != EXTRACT_ALL;
     if on { fill(dc, r, pal().active, sc(8)); }
     glow(dc, key, r, pal().bg, pal().hover, sc(8), HOT.get() == key);
     let old = SelectObject(dc, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT);
     text(dc, glyph, if wide { rc(r.left, r.top, r.left + sc(34), r.bottom) } else { r }, if on { pal().accent } else { pal().text }, DT_CENTER);
     if wide {
-        let end = if toggle { r.right } else { r.right - sc(20) };
+        let end = if chevron { r.right - sc(20) } else { r.right - sc(4) };
         SelectObject(dc, kept_font(14, 400, ui_face()) as HFONT);
         let mut label = rc(r.left + sc(34), r.top, end, r.bottom);
         text(dc, title, label, pal().text, DT_LEFT);
-        if !toggle {
+        if chevron {
             DrawTextW(dc, w(title).as_ptr(), -1, &mut label, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
             SelectObject(dc, kept_font(10, 400, winrust_common::style::icon_face()) as HFONT);
             text(dc, "\u{E70D}", rc(label.right.min(end), r.top, label.right.min(end) + sc(20), r.bottom), pal().text, DT_CENTER);

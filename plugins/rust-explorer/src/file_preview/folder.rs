@@ -39,7 +39,7 @@ pub(super) fn read(dir: &Path, hidden: bool, system: bool, stale: impl Fn() -> b
         let Ok(items) = zipx::list_dir(&zip, &inner) else { return unavailable; };
         cut = items.len() > LIMIT;
         for it in items.into_iter().take(LIMIT) {
-            rows.push(Item { name: it.name, folder: it.dir, size: (!it.dir).then_some(it.size), partial: false, icon: -1 });
+            rows.push(Item { name: it.name, folder: it.dir, size: Some(it.size), partial: false, icon: -1 });
         }
     } else { return unavailable; }
     sort(&mut rows, mixed_marker().exists());

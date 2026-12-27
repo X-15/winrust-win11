@@ -5,7 +5,12 @@ use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 
 // ---------- layout and hit testing ----------
 
-pub(crate) struct Layout { pub(crate) tabs: Vec<RECT>, pub(crate) close: Vec<RECT>, pub(crate) plus: RECT, pub(crate) back: RECT, pub(crate) fwd: RECT, pub(crate) up: RECT, pub(crate) reload: RECT, pub(crate) new: RECT, pub(crate) pill: RECT, pub(crate) search: RECT, pub(crate) view: RECT, pub(crate) side: RECT, pub(crate) preview: RECT, pub(crate) sort: RECT, pub(crate) share: RECT, pub(crate) more: RECT, pub(crate) cmds: Vec<RECT> }
+pub(crate) struct Layout { pub(crate) tabs: Vec<RECT>, pub(crate) close: Vec<RECT>, pub(crate) tabs_prev: RECT, pub(crate) tabs_next: RECT, pub(crate) tab_first: usize, pub(crate) tab_visible: usize, pub(crate) plus: RECT, pub(crate) back: RECT, pub(crate) fwd: RECT, pub(crate) up: RECT, pub(crate) reload: RECT, pub(crate) new: RECT, pub(crate) extract: RECT, pub(crate) pill: RECT, pub(crate) search: RECT, pub(crate) view: RECT, pub(crate) side: RECT, pub(crate) preview: RECT, pub(crate) sort: RECT, pub(crate) share: RECT, pub(crate) more: RECT, pub(crate) cmds: Vec<RECT> }
+
+impl Layout {
+    pub(crate) fn can_prev(&self) -> bool { self.tabs_prev.right > self.tabs_prev.left && self.tab_first > 0 }
+    pub(crate) fn can_next(&self) -> bool { self.tabs_next.right > self.tabs_next.left && self.tab_first + self.tab_visible < self.tabs.len() }
+}
 
 pub(crate) fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT { RECT { left: l, top: t, right: r, bottom: b } }
 
@@ -32,19 +37,17 @@ pub(crate) fn new_button_w() -> i32 {
 }
 
 pub(crate) fn layout(cw: i32, n: usize) -> Layout {
-    let (ty0, ty1) = (sc(8), sc(40));
-    let tw = ((cw - sc(208)) / n.max(1) as i32 - sc(4)).clamp(0, sc(240));
-    let tabs: Vec<RECT> = (0..n as i32).map(|i| { let l = sc(12) + i * (tw + sc(4)); rc(l, ty0, l + tw, ty1) }).collect();
-    // a tab too narrow for a name beside the cross has one only while it is the active one, as in browsers
     let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
-    let close = tabs.iter().enumerate().map(|(i, t)| if tw < sc(32) || (tw < sc(72) && i != active) { rc(0, 0, 0, 0) } else { rc(t.right - sc(26), (t.top + t.bottom) / 2 - sc(10), t.right - sc(6), (t.top + t.bottom) / 2 + sc(10)) }).collect();
-    let px = tabs.last().map_or(sc(12), |t| t.right + sc(4));
-    let plus = rc(px, ty0 + sc(2), px + sc(26), ty1 - sc(2));
+    let TabStrip { tabs, close, prev: tabs_prev, next: tabs_next, plus, first: tab_first, visible: tab_visible } = layout_tabs(cw, n, active);
     let btn = |i| rc(sc(8 + i * 40), sc(48), sc(44 + i * 40), sc(80));
     let reload = btn(3);
     let search = rc(cw - sc(12) - (cw / 4).clamp(sc(100), sc(420)), sc(48), cw - sc(12), sc(80));
     let pill = rc(sc(172), sc(48), search.left - sc(8), sc(80));
-    let (can_new, drives) = ST.with(|s| s.try_borrow().map_or((false, false), |s| (can_create(&s.dir), this_pc(&s.dir))));
+    let (can_new, drives, archive) = ST.with(|s| s.try_borrow().map_or((false, false, false), |s| {
+        let create = can_create(&s.dir);
+        let zip = !create && !searching() && !this_pc(&s.dir) && zipx::split_zip(&s.dir).is_some();
+        (create, this_pc(&s.dir), zip)
+    }));
     let empty = rc(0, 0, 0, 0);
     let command = |x, w| rc(x, sc(96), x + w, sc(128));
     let new = if can_new { command(sc(12), new_button_w()) } else { empty };
@@ -57,7 +60,14 @@ pub(crate) fn layout(cw: i32, n: usize) -> Layout {
     let w = if wide { sc(104) } else { sc(40) };
     let mut cmds = vec![];
     let mut share = empty;
-    if !drives && x + sc(282) + 2 * w + sc(48) <= preview.left {
+    let mut extract = empty;
+    if archive {
+        // Keep Copy at its usual command index. The archive is read-only.
+        extract = command(x, sc(if cw >= sc(500) { 154 } else { 40 }));
+        x = extract.right + sc(20);
+        cmds.extend([empty, command(x, sc(36))]);
+        x += sc(56);
+    } else if !drives && x + sc(282) + 2 * w + sc(48) <= preview.left {
         for i in 0..5 {
             if i == 4 { share = command(x, sc(36)); x += sc(44); }
             cmds.push(command(x, sc(36)));
@@ -69,7 +79,7 @@ pub(crate) fn layout(cw: i32, n: usize) -> Layout {
     if !drives { x += w; }
     let view = command(x, w);
     let more = command(view.right + sc(8), sc(36));
-    Layout { tabs, close, plus, back: btn(0), fwd: btn(1), up: btn(2), reload, new, pill, search, view, side, preview, sort, share, more, cmds }
+    Layout { tabs, close, tabs_prev, tabs_next, tab_first, tab_visible, plus, back: btn(0), fwd: btn(1), up: btn(2), reload, new, extract, pill, search, view, side, preview, sort, share, more, cmds }
 }
 
 pub(crate) fn inside(r: &RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.right && y >= r.top && y < r.bottom }
@@ -80,11 +90,6 @@ pub unsafe fn tab_at(chrome: HWND, x: i32, y: i32) -> Option<usize> {
     GetClientRect(chrome, &mut r);
     let n = ST.with(|c| c.try_borrow().map_or(1, |s| s.tabs.len()));
     layout(r.right, n).tabs.iter().position(|t| inside(t, x, y))
-}
-
-/// The gap between the tabs (0..=len) nearest to client x: where a dragged tab lands.
-pub(crate) fn tab_gap(tabs: &[RECT], x: i32) -> usize {
-    tabs.iter().position(|t| x < (t.left + t.right) / 2).unwrap_or(tabs.len())
 }
 
 /// The other explorer window under the screen point `sp` (None: empty desktop, another app, or this same window).
@@ -152,7 +157,7 @@ pub unsafe fn clear_remote_tab_drag(_h: HWND) {
 pub(crate) fn hit(l: &Layout, x: i32, y: i32) -> i32 {
     for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) { return CLOSE + i as i32; } }
     for (i, t) in l.tabs.iter().enumerate() { if inside(t, x, y) { return TAB + i as i32; } }
-    for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SORT, &l.sort), (SHARE, &l.share), (SEARCH, &l.search), (VIEW, &l.view), (PREVIEW_PANE, &l.preview), (SIDE, &l.side), (MORE, &l.more), (PLUS, &l.plus)] {
+    for (k, r) in [(TABS_PREV, &l.tabs_prev), (TABS_NEXT, &l.tabs_next), (BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (EXTRACT_ALL, &l.extract), (SORT, &l.sort), (SHARE, &l.share), (SEARCH, &l.search), (VIEW, &l.view), (PREVIEW_PANE, &l.preview), (SIDE, &l.side), (MORE, &l.more), (PLUS, &l.plus)] {
         if inside(r, x, y) { return k; }
     }
     for (i, r) in l.cmds.iter().enumerate() { if inside(r, x, y) { return CMD + i as i32; } }

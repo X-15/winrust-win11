@@ -195,6 +195,68 @@ fn broken_archives_and_cancel() {
 }
 
 #[test]
+fn zip_aliases_select_the_same_file_that_is_previewed() {
+    let d = dir("zip-aliases");
+    let zip = d.join("duplicates.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+    for (name, data) in [("./notes.txt", "first"), ("notes.txt", "second")] {
+        writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(data.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap();
+    let names = ["notes.txt".to_owned()];
+    let rows = crate::zipx::list_dir(&zip, "").unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].size, 6);
+    assert_eq!(crate::zipx::size_of(&zip, &names), 6);
+    let preview = preview_member(&zip, "notes.txt", 64, || false).unwrap();
+    assert_eq!(preview, b"second");
+    let out = d.join("one");
+    crate::zipx::extract_some(&zip, &names, &out).unwrap();
+    assert_eq!(fs::read(out.join("notes.txt")).unwrap(), preview);
+    assert_eq!(fs::read_dir(out).unwrap().count(), 1);
+    let all = d.join("all");
+    crate::zipx::extract(&zip, &all, |_| {}, |_| true).unwrap();
+    assert_eq!(fs::read_dir(all).unwrap().count(), 2);
+    let _ = fs::remove_dir_all(d);
+}
+
+#[test]
+fn dot_relative_zip_rows_previews_and_extraction_agree() {
+    use crate::zipx;
+    let d = dir("dot-relative");
+    let zip = d.join("project.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    writer.add_directory("./", options).unwrap();
+    for (name, data) in [("./.env.example", "public"), ("././README.txt", "hello"), ("./Reports/./April.txt", "April")] {
+        writer.start_file(name, options).unwrap();
+        writer.write_all(data.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap();
+    let rows = zipx::list_dir(&zip, "").unwrap();
+    assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), [".env.example", "README.txt", "Reports"]);
+    assert_eq!(rows[2].size, 5);
+    assert_eq!(zipx::list_dir(&zip, "Reports").unwrap()[0].name, "April.txt");
+    let names = ["README.txt".into(), "Reports".into()];
+    assert_eq!(zipx::size_of(&zip, &names), 10);
+    assert_eq!(preview_member(&zip, "Reports/April.txt", 5, || false).unwrap(), b"April");
+    let (headers, _) = preview_headers(&zip, || false).unwrap();
+    assert_eq!(headers.len(), 3);
+    assert!(headers.iter().any(|r| r.name == ".env.example"));
+    let target = d.join("picked");
+    assert!(zipx::extract_some(&zip, &["README.txt".into(), "missing".into()], &target).is_err());
+    assert!(!target.exists());
+    zipx::extract_some(&zip, &names, &target).unwrap();
+    assert_eq!(fs::read(target.join("Reports/April.txt")).unwrap(), b"April");
+    assert_eq!(fs::read(target.join("README.txt")).unwrap(), b"hello");
+    assert!(!target.join(".env.example").exists());
+    assert_eq!(zipx::member_path(r".\.\folder\..\file"), "folder/../file");
+    assert!(zipx::safe_path(&target, &zipx::member_path("./folder/../file")).is_err());
+    let _ = fs::remove_dir_all(d);
+}
+
+#[test]
 fn preview_reads_archive_names_and_sizes_without_extraction() {
     let d = dir("preview");
     let pair = [("a/one.txt", &b"hello"[..])];

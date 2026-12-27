@@ -449,7 +449,30 @@ mod new_button_tests {
     use super::*;
 
     #[test]
+    fn archive_commands_use_read_only_actions_and_fit_the_smallest_frame() {
+        let zip = std::env::temp_dir().join(format!("rx-toolbar-{}.zip", std::process::id()));
+        std::fs::File::create_new(&zip).unwrap();
+        let old = ST.with_borrow_mut(|st| std::mem::replace(&mut st.dir, zip.join("Reports")));
+        for dpi in [96, 144, 168, 192, 240] {
+            set_dpi(dpi);
+            for width in [426, 480, 500, 575, 760, 900, 1200] {
+                let l = layout(sc(width), 1);
+                assert_eq!((l.new.right, l.share.right, l.cmds[0].right, l.cmds.len()), (0, 0, 0, 2));
+                assert!(l.extract.right < l.cmds[1].left && l.cmds[1].right < l.sort.left);
+                assert!(l.more.right <= l.preview.left);
+                for (rect, key) in [(l.extract, EXTRACT_ALL), (l.cmds[1], CMD + 1)] {
+                    assert_eq!(hit(&l, rect.left + 1, rect.top + 1), key);
+                }
+            }
+        }
+        ST.with_borrow_mut(|st| st.dir = old);
+        set_dpi(96);
+        std::fs::remove_file(zip).unwrap();
+    }
+
+    #[test]
     fn commands_below_navigation() {
+        reset_tab_scroll();
         set_dpi(96);
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
         let l = layout(sc(900), 1);

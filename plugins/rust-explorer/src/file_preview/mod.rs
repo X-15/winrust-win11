@@ -29,7 +29,8 @@ impl Drop for Bitmap {
 #[derive(Clone, PartialEq, Eq)]
 enum Target {
     Empty,
-    Multiple(usize),
+    Drives,
+    Multiple(usize, Option<(u64, bool)>),
     Folder { path: PathBuf, stamp: u64, size: u64, hidden: bool, system: bool },
     Virtual(String),
     File { path: PathBuf, size: u64, stamp: u64 },
@@ -89,6 +90,13 @@ fn fit(avail: i32, want: i32) -> i32 {
 pub(crate) fn pane_w(avail: i32) -> i32 {
     if !enabled() || window().is_null() { return 0; }
     fit(avail, sc(WIDTH.get()))
+}
+
+/// Temporarily borrow space from the default sidebar before dropping
+/// Preview. Never overwrite the user's width or squeeze out the size column.
+pub(crate) fn fit_sidebar(avail: i32, nav: i32, minimum: i32) -> i32 {
+    let remaining = avail - sc(MIN) - sc(LIST_MIN);
+    if remaining < minimum || nav > sc(ui::NAV_W) { nav } else { nav.min(remaining) }
 }
 
 pub(crate) unsafe fn visible_width() -> i32 {
@@ -155,8 +163,17 @@ fn selected_target() -> Target {
     let list = ST.with_borrow(|s| s.list);
     if list.is_null() { return Target::Empty; }
     let count = put(list, LVM_GETSELECTEDCOUNT, 0, 0).max(0) as usize;
-    if count == 0 { return Target::Empty; }
-    if count != 1 { return Target::Multiple(count); }
+    if count != 1 {
+        return ST.with_borrow(|st| {
+            let drives = this_pc(&st.dir) && !ui::searching();
+            if count == 0 { return if drives { Target::Drives } else { Target::Empty }; }
+            let total = (!drives && !sh::is_portable(&st.dir)).then(|| {
+                let (_, bytes, partial) = unsafe { ui::selection_counts(st) };
+                (bytes, partial)
+            });
+            Target::Multiple(count, total)
+        });
+    }
     let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
     let Some((dir, name, folder, size, stamp)) = ST.with_borrow(|st| st.rows.get(i as usize)
         .filter(|r| !r.hdr).map(|r| (st.dir.clone(), r.name.clone(), r.dir, r.size, r.time))) else { return Target::Empty; };
@@ -273,6 +290,11 @@ mod tests {
         for dpi in [96, 120, 144, 168, 192, 240] {
             ui::set_dpi(dpi);
             let min = sc(LIST_MIN) + sc(MIN);
+            let rail = sc(ui::NAV_MIN_W);
+            let default = sc(ui::NAV_W);
+            assert_eq!(fit_sidebar(min + rail, default, rail), rail);
+            assert_eq!(fit_sidebar(min + rail - 1, default, rail), default);
+            assert_eq!(fit_sidebar(min + default, default, rail), default);
             assert_eq!(fit(min - 1, sc(290)), 0);
             assert_eq!(fit(min, sc(290)), sc(MIN));
             assert_eq!(fit(sc(660), sc(900)), sc(660) - sc(LIST_MIN));

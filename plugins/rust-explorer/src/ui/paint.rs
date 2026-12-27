@@ -122,9 +122,10 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     // tabs
     let drag = TABDRAG.get().filter(|d| d.moved);
     for (i, t) in l.tabs.iter().enumerate() {
+        if t.right <= t.left { continue; }
         let on = i == active;
         let th = hv(TAB + i as i32, hot == TAB + i as i32 || hot == CLOSE + i as i32);
-        let ta = if on { 1.0 } else { 0.0 };
+        let ta = hv(TAB_ACTIVE + i as i32, on);
         let p = press_t(TAB + i as i32);
         let base = mix(mix(mix(pal().bg, pal().hover, th), band, ta), pal().accent, 0.35 * p);
         let (picked, pulled) = drag.map_or((false, false), |d| (d.from == i, d.from == i && d.outside && (l.tabs.len() > 1 || !d.target.is_null())));
@@ -137,6 +138,10 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             if let Some(c) = colors[i] { spot(dc, t.left + sc(26), t.bottom - sc(10), c); }
             if t.right - t.left > sc(70) { text(dc, &labels[i].0, rc(t.left + sc(36), t.top, t.right - sc(30), t.bottom), pal().text, DT_LEFT); }
         }
+        else {
+            let (r, _) = tab_caption(*t, l.close[i], false);
+            text(dc, &labels[i].0, r, pal().text, DT_LEFT);
+        }
         if l.close[i].right > 0 {
             let c = l.close[i];
             glow(dc, CLOSE + i as i32, c, mix(pal().bg, pal().active, ta), pal().hover, sc(6), hot == CLOSE + i as i32);
@@ -148,14 +153,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     // and a ghost of a locally dragged tab following the pointer
     let local = drag.filter(|d| !d.outside && l.tabs.len() > 1);
     if let Some(slot) = local.map(|d| d.slot).or(REMOTE_HOVER.get()) {
-        let n = l.tabs.len();
-        let gx = if slot == 0 {
-            l.tabs.first().map_or(sc(12), |t| t.left - sc(2))
-        } else if slot >= n {
-            l.tabs.last().map_or(sc(12), |t| t.right + sc(2))
-        } else {
-            l.tabs[slot].left - sc(2)
-        };
+        let gx = tab_gap_x(&l.tabs, slot, sc(12), sc(2));
         fill(dc, rc(gx - sc(5), sc(12), gx + sc(5), sc(32)), mix(pal().bg, pal().accent, 0.28), sc(5));
     }
     if let Some(d) = local {
@@ -169,9 +167,16 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             text(dc, &labels[d.from].0, rc(g.left + sc(10), g.top, g.right - sc(10), g.bottom), pal().text, DT_LEFT);
         }
     }
-    glow(dc, PLUS, l.plus, pal().bg, pal().hover, sc(6), hot == PLUS);
     SelectObject(dc, f_small);
-    text(dc, "\u{E710}", l.plus, pal().dim, DT_CENTER);
+    for (k, r, g, enabled) in [(TABS_PREV, l.tabs_prev, "\u{E76B}", l.can_prev()), (TABS_NEXT, l.tabs_next, "\u{E76C}", l.can_next())] {
+        if r.right <= r.left { continue; }
+        if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(6), hot == k); }
+        text(dc, g, r, if enabled { mix(pal().dim, pal().text, if hot == k { 1.0 } else { 0.4 }) } else { off() }, DT_CENTER);
+    }
+    if l.plus.right > l.plus.left {
+        glow(dc, PLUS, l.plus, pal().bg, pal().hover, sc(6), hot == PLUS);
+        text(dc, "\u{E710}", l.plus, pal().dim, DT_CENTER);
+    }
 
     let list = ST.with(|s| s.try_borrow().map_or(ptr::null_mut(), |s| s.list));
     let selected = !list.is_null() && SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) > 0;
@@ -182,16 +187,18 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
     }
     dropdown(dc, NEW, l.new, "\u{E710}", new_label());
+    dropdown(dc, EXTRACT_ALL, l.extract, "\u{E896}", tip_text(EXTRACT_ALL));
     dropdown(dc, SORT, l.sort, "\u{E8CB}", tip_text(SORT));
     dropdown(dc, VIEW, l.view, "\u{E8FD}", viewmode::title());
     dropdown(dc, PREVIEW_PANE, l.preview, "\u{E8A5}", file_preview::title());
     dropdown(dc, SIDE, l.side, "\u{E8A1}", t!("Сведения", "Details", ar: "التفاصيل", de: "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", uk: "Відомості"));
-    if let Some(first) = l.cmds.first() {
+    if let Some(first) = l.cmds.iter().find(|r| r.right > r.left) {
         for x in [first.left - sc(10), l.sort.left - sc(12)] {
             fill(dc, rc(x, sc(102), x + 1, sc(122)), pal().line, 0);
         }
     }
     for (i, r) in l.cmds.iter().enumerate() {
+        if r.right <= r.left { continue; }
         glow(dc, CMD + i as i32, *r, pal().bg, pal().hover, sc(8), hot == CMD + i as i32);
         text(dc, CMD_GLYPHS[i], *r, if selected || i == 2 { pal().text } else { off() }, DT_CENTER);
     }
@@ -207,7 +214,8 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     text(dc, "\u{E721}", rc(srch.right - sc(36), srch.top, srch.right, srch.bottom), pal().dim, DT_CENTER);
     if !typing {
         SelectObject(dc, f_txt);
-        let hint = format!("{} {}", tip_text(SEARCH), labels.get(active).map_or_else(|| label(&dir), |t| t.0.clone()));
+        let hint = if srch.right - srch.left < sc(170) { tip_text(SEARCH).to_owned() }
+            else { format!("{} {}", tip_text(SEARCH), labels.get(active).map_or_else(|| label(&dir), |t| t.0.clone())) };
         let query = searching.as_deref().filter(|_| !recent());
         text(dc, query.unwrap_or(&hint), rc(srch.left + sc(10), srch.top, srch.right - sc(36), srch.bottom), if query.is_some() { pal().text } else { pal().dim }, DT_LEFT);
     }
@@ -249,7 +257,9 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             let mut first = 0;
             while first + 1 < parts.len() && ws[first..].iter().sum::<i32>() + chev * (parts.len() - first) as i32 + width("\u{2026}") > x1 - x0 { first += 1; }
             let mut shown: Vec<(String, PathBuf, i32)> = vec![];
-            if first > 0 { shown.push(("\u{2026}".into(), parts[first - 1].1.clone(), width("\u{2026}"))); }
+            if first > 0 && width("\u{2026}") + chev + ws[first] <= x1 - x0 {
+                shown.push(("\u{2026}".into(), parts[first - 1].1.clone(), width("\u{2026}")));
+            }
             shown.extend(parts[first..].iter().zip(&ws[first..]).map(|(p, &wd)| (p.0.clone(), p.1.clone(), wd)));
             let mut x = x0;
             let last = shown.len().saturating_sub(1);

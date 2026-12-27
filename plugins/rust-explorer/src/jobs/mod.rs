@@ -108,14 +108,14 @@ pub fn status_text() -> Option<String> {
     let secs = p.active_secs().max(0.1);
     let mut s = p.what.clone();
     if tf > 0 {
-        let count = tf!("файлов: {} из {}", "{} of {} files", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", shown_files(f, tf), tf);
+        let count = tf!("файлов: {} из {}", "{} of {} files", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", pl: "Pliki: {} z {}", shown_files(f, tf), tf);
         s += &format!("  \u{00B7}  {count}");
     }
     if tb > 0 {
-        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ar: "{} من {} ({}%)  ·  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
+        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ar: "{} من {} ({}%)  ·  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", pl: "{} z {} ({}%)  \u{00B7}  {}/s", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
     }
     if p.is_paused() {
-        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ar: "متوقف مؤقتًا", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза"));
+        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ar: "متوقف مؤقتًا", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза", pl: "Wstrzymane"));
     }
     Some(s + "\u{2026}")
 }
@@ -256,7 +256,7 @@ use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
 use copy::{Copied, changed_since_copy, copy_now, finish_move_with};
 pub use delete::{delete, recycle_delete};
-pub(crate) use delete::{recycle_modal};
+pub(crate) use delete::{recycle_modal, undo_copies};
 #[cfg(test)]
 use delete::{recycle_with};
 #[cfg(test)]
@@ -449,6 +449,36 @@ mod tests {
     }
 
     #[test]
+    fn move_cleanup_keeps_same_size_edits_with_preserved_timestamps() {
+        use std::time::{Duration, UNIX_EPOCH};
+        for cancel in [true, false] {
+            let d = tmp(if cancel { "edited-copy" } else { "edited-source" });
+            let (src, dst) = (d.join("src"), d.join("dst"));
+            fs::write(&src, "old").unwrap();
+            let stamp = UNIX_EPOCH + Duration::from_millis(1_700_000_000_500);
+            let touch = |path: &std::path::Path| fs::File::options().write(true).open(path).unwrap().set_modified(stamp).unwrap();
+            touch(&src);
+            let mut entries = vec![];
+            walk(&src, "src".into(), &mut entries).unwrap();
+            fs::copy(&src, &dst).unwrap();
+            let edited = if cancel { &dst } else { &src };
+            fs::write(edited, "NEW").unwrap();
+            touch(edited);
+            assert_eq!(fs::metadata(&src).unwrap().modified().unwrap(), fs::metadata(&dst).unwrap().modified().unwrap());
+            let tops = [(src.clone(), dst.clone())];
+            let result = finish_move_with(&tops, &entries, &Progress::new(String::new()), || !cancel);
+            assert_eq!(fs::read_to_string(edited).unwrap(), "NEW");
+            assert_eq!(fs::read_to_string(if cancel { &src } else { &dst }).unwrap(), "old");
+            if cancel {
+                assert!(matches!(result, Ok(Copied::Cancelled)));
+            } else {
+                assert!(result.unwrap_err().moved.is_empty());
+            }
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
     fn an_edit_within_two_seconds_counts_as_changed() {
         use std::time::{Duration, UNIX_EPOCH};
         let d = tmp("near");
@@ -567,7 +597,7 @@ mod tests {
         assert!(!free.exists());
         let moved = dst.join("src/nested/free");
         assert_eq!(fs::read(&moved).unwrap(), b"moved");
-        assert!(matches!(result, Copied::Done(paths) if paths == vec![(free, moved)]));
+        assert!(matches!(result, Copied::Moved(paths) if paths == vec![(free, moved)]));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -595,7 +625,7 @@ mod tests {
         fs::write(src.join(&deep).join(&name), b"deep").unwrap();
         let p = Progress::new(String::new());
         let result = copy_now(std::slice::from_ref(&src), &dst, false, &p);
-        assert!(matches!(result, Ok(Copied::Done(_))), "{result:?}");
+        assert!(matches!(result, Ok(Copied::Copies(_))), "{result:?}");
         let copied = dst.join("src").join(&deep).join(&name);
         assert!(copied.as_os_str().len() > 260);
         assert_eq!(fs::read(&copied).unwrap(), b"deep");
@@ -1172,6 +1202,22 @@ mod tests {
             .status
             .success();
         assert!(ok, "mklink /J");
+        // A live junction must not silently bring an external tree into a
+        // backup, nor report the result as complete when the link is skipped.
+        let sentinel = missing.join("outside.txt");
+        fs::write(&sentinel, "outside").unwrap();
+        let live = d.join("live");
+        fs::create_dir(&live).unwrap();
+        let copied = copy_now(std::slice::from_ref(&src), &live, false, &Progress::new(String::new()));
+        let report = job_done(copy_product(copied, None));
+        assert!(report.err.unwrap().contains("broken-link") && report.undo.is_some());
+        assert!(!live.join("src/broken-link/outside.txt").exists());
+        let archive = d.join("live.zip");
+        assert_eq!(zip_now(std::slice::from_ref(&src), &archive, &Progress::new(String::new())).unwrap().as_ref(), Some(&link));
+        let rows = crate::zipx::list_dir(&archive, "src").unwrap();
+        assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["keep.txt"]);
+        assert_eq!(fs::read(&sentinel).unwrap(), b"outside");
+        fs::remove_file(sentinel).unwrap();
         fs::remove_dir(&missing).unwrap();
         assert!(fs::metadata(&link).is_err(), "junction target must be missing");
         assert!(is_folder_link(&link), "broken junction is still a directory reparse point");
@@ -1189,12 +1235,15 @@ mod tests {
         walk_in(&link, PathBuf::from("broken-link"), &mut for_delete, None, true).unwrap();
         assert_eq!(for_delete, vec![(link.clone(), PathBuf::from("broken-link"), None)]);
 
-        copy_now(std::slice::from_ref(&src), &dst, false, &Progress::new(String::new())).unwrap();
+        let report = job_done(copy_product(copy_now(std::slice::from_ref(&src), &dst, false, &Progress::new(String::new())), None));
+        assert!(report.err.unwrap().contains("broken-link"));
+        assert!(report.undo.is_some());
         assert_eq!(fs::read_to_string(dst.join("src/keep.txt")).unwrap(), "ok");
         assert!(fs::symlink_metadata(dst.join("src/broken-link")).is_err());
 
         let z = d.join("out.zip");
-        zip_now(std::slice::from_ref(&src), &z, &Progress::new(String::new())).unwrap();
+        let skipped = zip_now(std::slice::from_ref(&src), &z, &Progress::new(String::new())).unwrap();
+        assert_eq!(skipped.as_ref(), Some(&link));
         extract_one(&z, &d.join("unpacked")).unwrap();
         assert_eq!(fs::read_to_string(d.join("unpacked/src/keep.txt")).unwrap(), "ok");
         assert!(fs::symlink_metadata(d.join("unpacked/src/broken-link")).is_err());

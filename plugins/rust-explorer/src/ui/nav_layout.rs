@@ -24,6 +24,9 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     }
     let h = (ch - top - status).max(0);
     let preview = file_preview::window();
+    if file_preview::enabled() && !preview.is_null() && NAV_DRAG.get().is_none() {
+        nw = file_preview::fit_sidebar(cw - sc(LIST_MARGIN), nw, sc(NAV_MIN_W));
+    }
     let pw = file_preview::pane_w(cw - nw - sc(LIST_MARGIN));
     let lx = nw + sc(LIST_MARGIN);
     let side = crate::details::window();
@@ -70,8 +73,8 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         if !main_list.is_null() { MoveWindow(main_list, lx, top, new_list_w, h, 1); }
         if !glist.is_null() { MoveWindow(glist, lx, top, new_list_w, h, 1); }
     }
-    // The width predicted above uses the old scrollbar. A height change or
-    // opening a pane can add/remove it, so fit to the actual post-layout client.
+    // A height change or a pane can add/remove the scrollbar. Refit to
+    // the actual client, even if the predicted width did not change.
     if !main_list.is_null() { fit_browser_columns(main_list); }
     if live {
         if !active_list.is_null() {
@@ -105,11 +108,15 @@ pub(crate) fn nav_clamp(cur: i32, by: i32, content: i32, view: i32) -> i32 {
     (cur + by).min(content - view).max(0)
 }
 
+/// The height of all the rows with the space around them (px).
+pub(crate) fn nav_content() -> i32 {
+    NAV.with_borrow(|n| n.iter().map(nav_h).sum::<i32>()) + sc(16)
+}
+
 pub(crate) unsafe fn nav_scroll(hwnd: HWND, by: i32) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(hwnd, &mut cr);
-    let content = NAV.with_borrow(|n| n.iter().map(nav_h).sum::<i32>()) + sc(16);
-    let s = nav_clamp(NAVSCROLL.get(), by, content, cr.bottom);
+    let s = nav_clamp(NAVSCROLL.get(), by, nav_content(), cr.bottom);
     if NAVSCROLL.replace(s) != s { InvalidateRect(hwnd, ptr::null(), 0); }
 }
 
@@ -118,7 +125,7 @@ pub(crate) unsafe fn nav_scroll(hwnd: HWND, by: i32) {
 /// below the drives remain reachable. Very short panes scroll as one list.
 pub(crate) fn docked_drives(rows: &[NavItem], height: i32, scroll: i32) -> Option<(usize, i32)> {
     let first = rows.iter().position(|it| this_pc(&it.path))?;
-    let count = rows[first..].iter().position(|it| it.path.as_os_str() == MAPDRIVE)?;
+    let count = rows[first..].iter().position(|it| it.sec == Some(Section::Network) || it.path.as_os_str() == MAPDRIVE)?;
     if count <= 1 { return None; }
     let top = height - sc(8) - rows[first..first + count].iter().map(nav_h).sum::<i32>();
     if top < sc(8 + compact::cur().nav_row * 2) { return None; }
@@ -156,6 +163,15 @@ pub(crate) fn nav_hit(y: i32) -> Option<usize> {
     NAV.with_borrow(|n| hit_row(n, y, cr.bottom, NAVSCROLL.get()))
 }
 
+/// Any row under y: a section heading too.
+pub(crate) fn nav_row_at(y: i32) -> Option<usize> {
+    let mut cr = RECT::default();
+    let hwnd = NAVWND.get() as HWND;
+    if !hwnd.is_null() { unsafe { GetClientRect(hwnd, &mut cr); } }
+    if y < 0 || y >= cr.bottom { return None; }
+    NAV.with_borrow(|n| pane_rows(n, cr.bottom, NAVSCROLL.get()).find_map(|(i, it, top)| (y >= top && y < top + nav_h(it)).then_some(i)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,7 +179,7 @@ mod tests {
     #[test]
     fn drives_keep_their_capacity_and_click_area_in_folders_and_this_pc() {
         let _guard = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
-        let row = |p: &str, cap| NavItem { path: p.into(), title: String::new(), glyph: "", cap };
+        let row = |p: &str, cap| NavItem { path: p.into(), title: String::new(), glyph: "", cap, sec: None };
         let mut rows: Vec<_> = (0..13).map(|_| row("pin", None)).collect();
         rows.extend([row(THIS_PC, None), row("C:", Some((12, 100))), row("D:", Some((20, 200))),
             row("E:", Some((10, 10))), row(MAPDRIVE, None)]);

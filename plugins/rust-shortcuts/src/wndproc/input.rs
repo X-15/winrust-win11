@@ -90,7 +90,7 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                         APP.with_borrow_mut(|a| {
                             a.table = t;
                             a.status = Some(match res {
-                                Ok(()) => (t!("Горячие клавиши сброшены", "Shortcuts reset to defaults", ar: "أُعيد تعيين الاختصارات إلى الافتراضيات", ja: "ショートカットを既定に戻しました", pt: "Atalhos restaurados para o padrão", zh: "已恢复默认快捷键", es: "Atajos restablecidos a los valores predeterminados", tw: "已將快速鍵重設為預設值", uk: "Гарячі клавіші скинуто", fr: "Raccourcis par défaut rétablis", de: "Tastenkürzel zurückgesetzt", tr: "Kısayollar varsayılana döndürüldü").into(), false),
+                                Ok(()) => (t!("Горячие клавиши сброшены", "Shortcuts reset to defaults", ar: "أُعيد تعيين الاختصارات إلى الافتراضيات", ja: "ショートカットを既定に戻しました", pt: "Atalhos restaurados para o padrão", zh: "已恢复默认快捷键", es: "Atajos restablecidos a los valores predeterminados", tw: "已將快速鍵重設為預設值", uk: "Гарячі клавіші скинуто", fr: "Raccourcis par défaut rétablis", de: "Tastenkürzel zurückgesetzt", tr: "Kısayollar varsayılana döndürüldü", pl: "Przywrócono domyślne skróty").into(), false),
                                 Err(e) => (e, true),
                             });
                         });
@@ -259,4 +259,17 @@ pub(super) unsafe fn on_keyup(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 return 0;
             }
             DefWindowProcW(hwnd, msg, wp, lp)
+}
+
+/// The first line with something in it of a text from the clipboard, which ends at its zero.
+fn first_line(text: &[u16]) -> String {
+    let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+    String::from_utf16_lossy(&text[..end]).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string()
+}
+
+#[test]
+fn a_pasted_text_gives_its_first_line() {
+    let line = |s: &str| first_line(&s.encode_utf16().collect::<Vec<_>>());
+    assert_eq!(line("\r\n  Close tab \r\nNew tab\0rest"), "Close tab");
+    assert_eq!((line("Поиск"), line("\0Close"), line(" \r\n")), ("Поиск".into(), String::new(), String::new()));
 }

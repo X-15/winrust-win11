@@ -110,6 +110,7 @@ pub(super) unsafe fn remember_taskbar_state() -> usize {
 }
 
 pub(super) unsafe fn show_taskbar(state: usize) {
+    if winrust_common::policy::preview_child() { return; }
     let tb = tray()[0];
     if tb.is_null() {
         // No explorer taskbar (rs-shell): start explorer to bring back the native taskbar (#302).

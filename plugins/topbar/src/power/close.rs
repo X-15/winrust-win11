@@ -151,10 +151,31 @@ impl CloseEnv for RealCloseEnv {
 /// "Close the bar" (#302): releases our tray host and desktop so Explorer can take over the shell,
 /// verifies Explorer is actually ready, and rolls back to WinRust if starting Explorer fails or times out.
 pub(crate) fn close_bar() {
+    if winrust_common::policy::preview_child() {
+        let msg = winrust_common::t!("Чтобы завершить пробный запуск, сохраните работу и выйдите из системы.",
+            "To end the shell trial, save your work and sign out. Windows Explorer will start at the next sign-in.",
+            zh: "要结束试用，请保存工作并注销。下次登录时将启动 Windows 文件资源管理器。", tw: "若要結束試用，請儲存工作並登出。下次登入時將啟動 Windows 檔案總管。", de: "Speichern Sie Ihre Arbeit und melden Sie sich ab, um den Test zu beenden. Beim nächsten Anmelden startet Windows-Explorer.");
+        unsafe {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION};
+            MessageBoxW(BAR.load(Relaxed) as HWND, wide(msg).as_ptr(), wide("WinRust Win11").as_ptr(), MB_ICONINFORMATION);
+        }
+        return;
+    }
     if CLOSING.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return;
     }
     let bar = BAR.load(Relaxed);
+    // Only an explicit Yes may hand the shell back. No is the default even
+    // when the user confirms a menu selection with a repeated Enter key.
+    let prompt = t!("Закрыть панель WinRust и вернуть панель задач Windows?", "Close the WinRust bar and restore the Windows taskbar?", ar: "هل تريد إغلاق شريط WinRust واستعادة شريط مهام Windows؟", ja: "WinRust バーを閉じて Windows のタスクバーに戻しますか？", pt: "Fechar a barra do WinRust e restaurar a barra de tarefas do Windows?", zh: "关闭 WinRust 栏并恢复 Windows 任务栏吗？", es: "¿Cerrar la barra de WinRust y restaurar la barra de tareas de Windows?", de: "WinRust-Leiste schließen und die Windows-Taskleiste wiederherstellen?", fr: "Fermer la barre WinRust et rétablir la barre des tâches Windows ?", tr: "WinRust çubuğu kapatılsın ve Windows görev çubuğu geri yüklensin mi?", tw: "關閉 WinRust 列並還原 Windows 工作列嗎？", uk: "Закрити панель WinRust і повернути панель завдань Windows?", pl: "Zamknąć pasek WinRust i przywrócić pasek zadań Windows?");
+    let answer = unsafe {
+        MessageBoxW(bar as HWND, wide(prompt).as_ptr(), wide("WinRust").as_ptr(),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND)
+    };
+    if answer != IDYES || crate::fly::PREVIEW.load(Relaxed) {
+        CLOSING.store(false, std::sync::atomic::Ordering::Release);
+        return;
+    }
     let started = crate::shared::spawn(move || {
         let mut env = RealCloseEnv { bar: bar as HWND };
         let _ = close_bar_with(&mut env, EXPLORER_WAIT_TICKS);

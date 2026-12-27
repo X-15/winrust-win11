@@ -21,6 +21,9 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
         VIEW => viewmode::title(),
         MORE => t!("Меню папки", "Folder menu", ja: "フォルダー メニュー", pt: "Menu da pasta", zh: "文件夹菜单", es: "Menú de carpeta", de: "Ordner-Menü", fr: "Menu du dossier", tr: "Klasör menüsü", tw: "資料夾功能表", uk: "Меню теки", ar: "قائمة المجلد"),
         SCOPE => t!("Область поиска (нажмите для смены)", "Search scope (click to switch)", ja: "検索範囲（クリックして切替）", pt: "Escopo da pesquisa (clique para alternar)", zh: "搜索范围（点击切换）", es: "Ámbito de búsqueda (clic para cambiar)", de: "Suchbereich (Klick zum Wechseln)", fr: "Portée de recherche (cliquer pour changer)", tr: "Arama kapsamı (değiştirmek için tıklayın)", tw: "搜尋範圍（按一下即可切換）", ko: "검색 범위 (클릭하여 전환)", uk: "Область пошуку (натисніть для зміни)", ar: "نطاق البحث (انقر للتبديل)"),
+        TABS_PREV => t!("Предыдущие вкладки", "Previous tabs", ar: "علامات التبويب السابقة", ja: "前のタブ", pt: "Guias anteriores", zh: "前面的标签页", cs: "Předchozí karty", es: "Pestañas anteriores", de: "Vorherige Tabs", fr: "Onglets précédents", tr: "Önceki sekmeler", tw: "較早的分頁", ko: "이전 탭", uk: "Попередні вкладки", pl: "Poprzednie karty"),
+        TABS_NEXT => t!("Следующие вкладки", "Next tabs", ar: "علامات التبويب التالية", ja: "次のタブ", pt: "Próximas guias", zh: "后面的标签页", cs: "Další karty", es: "Pestañas siguientes", de: "Nächste Tabs", fr: "Onglets suivants", tr: "Sonraki sekmeler", tw: "後續的分頁", ko: "다음 탭", uk: "Наступні вкладки", pl: "Następne karty"),
+        EXTRACT_ALL => t!("Извлечь всё", "Extract all", ar: "استخراج الكل", ja: "すべて展開", pt: "Extrair tudo", zh: "全部提取", cs: "Extrahovat vše", es: "Extraer todo", de: "Alle extrahieren", fr: "Extraire tout", tr: "Tümünü ayıkla", tw: "全部解壓縮", ko: "모두 추출", uk: "Видобути все"),
         PREVIEW_PANE => file_preview::title(),
         SIDE => t!("Панель сведений", "Details pane", ja: "詳細ウィンドウ", pt: "Painel de detalhes", zh: "详细信息窗格", es: "Panel de detalles", de: "Detailbereich", fr: "Volet Détails", tr: "Ayrıntılar bölmesi", tw: "詳細資料窗格", ko: "세부 정보 창", uk: "Панель відомостей", ar: "جزء التفاصيل"),
         PLUS => t!("Новая вкладка", "New tab", ja: "新しいタブ", pt: "Nova guia", zh: "新建标签页", es: "Nueva pestaña", de: "Neuer Tab", fr: "Nouvel onglet", tr: "Yeni sekme", tw: "新增分頁", uk: "Нова вкладка", ar: "علامة تبويب جديدة"),
@@ -46,7 +49,9 @@ pub(crate) fn tip_of(k: i32) -> String {
 /// The box of toolbar element `k` in the chrome's client coordinates.
 pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
     match k {
-        BACK => Some(l.back), FWD => Some(l.fwd), UP => Some(l.up), RELOAD => Some(l.reload), NEW => Some(l.new),
+        TABS_PREV => (l.tabs_prev.right > l.tabs_prev.left).then_some(l.tabs_prev),
+        TABS_NEXT => (l.tabs_next.right > l.tabs_next.left).then_some(l.tabs_next),
+        BACK => Some(l.back), FWD => Some(l.fwd), UP => Some(l.up), RELOAD => Some(l.reload), NEW => Some(l.new), EXTRACT_ALL => Some(l.extract),
         SORT => Some(l.sort), SHARE => Some(l.share), SEARCH => Some(l.search), VIEW => Some(l.view), PREVIEW_PANE => Some(l.preview), SIDE => Some(l.side), MORE => Some(l.more), PLUS => Some(l.plus),
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
         k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),

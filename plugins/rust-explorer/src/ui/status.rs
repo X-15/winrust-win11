@@ -12,6 +12,21 @@ pub(crate) unsafe fn margin_dirty(list: HWND) {
     InvalidateRect(parent, &rc(r.left - sc(LIST_MARGIN), r.top, r.left, r.bottom), 0);
 }
 
+/// Use the same logical byte count and partial flag for the preview and status bar.
+pub(crate) unsafe fn selection_counts(s: &State) -> (usize, u64, bool) {
+    let mut partial = false;
+    let (mut n, mut bytes, mut i) = (0usize, 0u64, -1isize);
+    loop {
+        i = SendMessageW(s.list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
+        let Some(r) = usize::try_from(i).ok().and_then(|i| s.rows.get(i)) else { break };
+        if r.hdr { continue; }
+        n += 1;
+        partial |= listing::size_index::incomplete(r);
+        if r.size != SIZE_UNKNOWN { bytes = bytes.saturating_add(r.size); } // folders count once their size is known
+    }
+    (n, bytes, partial)
+}
+
 /// Item / selection counts and the sort order, along the bottom edge.
 pub unsafe fn paint_status(h: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -57,16 +72,7 @@ pub unsafe fn paint_status(h: HWND) {
     fill(dc, rc(0, strip.top, cr.right, strip.top + 1), pal().line, 0); // hairline above the status line
     let snap = ST.with(|c| {
         c.try_borrow().ok().map(|s| {
-            let mut partial = false;
-            let (mut n, mut bytes, mut i) = (0usize, 0u64, -1isize);
-            loop {
-                i = SendMessageW(s.list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
-                let Some(r) = usize::try_from(i).ok().and_then(|i| s.rows.get(i)) else { break };
-                if r.hdr { continue; }
-                n += 1;
-                partial |= listing::size_index::incomplete(r);
-                if r.size != SIZE_UNKNOWN { bytes = bytes.saturating_add(r.size); } // folders count once their size is known
-            }
+            let (n, bytes, partial) = selection_counts(&s);
             let total = s.rows.iter().filter(|r| !r.hdr).count() + s.hidden.iter().map(Vec::len).sum::<usize>();
             (total, n, bytes, partial, this_pc(&s.dir) && !searching())
         })

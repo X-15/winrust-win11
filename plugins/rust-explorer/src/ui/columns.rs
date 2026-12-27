@@ -104,11 +104,16 @@ pub(crate) unsafe fn fit_browser_columns_w(list: HWND, client_width: i32) {
     }
     let avail = columns_right(client_width);
     let order = column_order(ST.with_borrow(|st| this_pc(&st.dir)) && !searching());
-    let widths = column_widths(avail, want, min, name_floor(avail, min[order[0]]), order);
-    let cur: [i32; 4] = [0, 1, 2, 3].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32);
+    let widths = fitted::fit(list, column_widths(avail, want, min, name_floor(avail, min[order[0]]), order));
+    let cur = widths_now(list);
     if widths == cur { return; }
-    // all changed widths at once, then one complete repaint: a drag or a folder-size arrival never paints a column
-    // beside an old layout or leaves an old divider line behind (that looked like ghosting on fast moves)
+    set_widths(list, cur, widths);
+    InvalidateRect(list, ptr::null(), 0);
+}
+
+/// All changed widths at once, then one repaint by the caller: a drag or a folder-size arrival never paints a column
+/// beside an old layout or leaves an old divider line behind (that looked like ghosting on fast moves).
+pub(crate) unsafe fn set_widths(list: HWND, cur: [i32; 4], widths: [i32; 4]) {
     SendMessageW(list, WM_SETREDRAW, 0, 0);
     for k in 0..4 {
         if widths[k] != cur[k] { SendMessageW(list, LVM_SETCOLUMNWIDTH, k, widths[k] as isize); }
@@ -116,7 +121,13 @@ pub(crate) unsafe fn fit_browser_columns_w(list: HWND, client_width: i32) {
     SendMessageW(list, WM_SETREDRAW, 1, 0);
     let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
     if !hdr.is_null() { InvalidateRect(hdr, ptr::null(), 0); }
-    InvalidateRect(list, ptr::null(), 0);
+}
+
+/// The first pixel that looks different after the widths went from `cur` to `next`: a name cut short changes only in front of
+/// the divider, where its "…" is (`cut` px), the other columns from their left edge on.
+pub(crate) fn changed_from(cur: [i32; 4], next: [i32; 4], cut: i32) -> Option<i32> {
+    let k = (0..4).find(|&k| cur[k] != next[k])?;
+    Some(if k == 0 { (cur[0].min(next[0]) - cut).max(0) } else { cur[..k].iter().sum() })
 }
 
 /// Column widths after the user drags the divider right of column `k` to `target` px. A column never goes below
@@ -154,20 +165,14 @@ pub(crate) unsafe fn columns_resizable(list: HWND) -> bool {
     min != [0; 3] && columns_right(cr.right) >= sc(200) + min.iter().sum::<i32>()
 }
 
-/// Applies a divider drag on the list: column `k` goes to `target` px within the limits (see `resized`).
-pub unsafe fn resize_column(list: HWND, k: usize, target: i32) {
-    if k > 2 || !columns_resizable(list) { return; }
-    let mut cr: RECT = std::mem::zeroed();
-    GetClientRect(list, &mut cr);
-    let min_name = sc(200);
-    let (want, min) = (COL_W.with(|c| c.get()), COL_MIN.with(|c| c.get()));
-    let cur = column_widths(columns_right(cr.right), want, min, min_name, column_order(false)); // wide enough for all (columns_resizable)
-    let mins = [min_name, min[0], min[1], min[2]];
-    if let Some(next) = resized(cur, mins, k, target) {
-        COL_W.set([next[1], next[2], next[3]]);
-        fit_browser_columns(list);
-    }
+/// `cur` with no column but Name below its minimum; Name gives the room.
+pub(crate) fn grown(cur: [i32; 4], min: [i32; 3]) -> [i32; 4] {
+    let rest = [cur[1].max(min[0]), cur[2].max(min[1]), cur[3].max(min[2])];
+    [cur.iter().sum::<i32>() - rest.iter().sum::<i32>(), rest[0], rest[1], rest[2]]
 }
+
+/// The widths the columns have now.
+pub(crate) unsafe fn widths_now(list: HWND) -> [i32; 4] { [0, 1, 2, 3].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32) }
 
 /// Measures the header and the widest value of the Date modified, Type and Size columns: those widths are each
 /// column's minimum, so a column never shrinks below the text it shows. With `keep` the widths the user dragged
@@ -226,6 +231,10 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
             }
         }
     });
+    if fitted::of(list) {
+        SelectObject(dc, list_fonts().0 as HGDIOBJ);
+        fitted::measure(list, dc, drives, keep);
+    }
     SelectObject(dc, old);
     ReleaseDC(list, dc);
     DeleteObject(f_bold as HGDIOBJ);
@@ -256,13 +265,13 @@ pub unsafe fn folder_size_fits(list: HWND, size: u64) {
     fit_browser_columns(list);
 }
 
-pub(crate) fn free_label() -> &'static str { t!("Свободно", "Free space", ja: "空き領域", pt: "Espaço livre", zh: "可用空间", es: "Espacio libre", tw: "可用空間", uk: "Вільно", fr: "Espace libre", de: "Freier Speicher", tr: "Boş alan") }
+pub(crate) fn free_label() -> &'static str { t!("Свободно", "Free space", ja: "空き領域", pt: "Espaço livre", zh: "可用空间", es: "Espacio libre", tw: "可用空間", uk: "Вільно", fr: "Espace libre", de: "Freier Speicher", tr: "Boş alan", pl: "Wolne miejsce") }
 
 /// This PC shows free and total space where a folder shows date and size.
 pub fn drive_columns(list: HWND, drives: bool) {
-    let date = t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата змінення");
-    let size = t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір");
-    let cap = t!("Ёмкость", "Capacity", ar: "السعة", ja: "容量", pt: "Capacidade", zh: "容量", es: "Capacidad", tw: "容量", uk: "Місткість", fr: "Capacité", de: "Kapazität", tr: "Kapasite");
+    let date = t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата змінення", pl: "Data modyfikacji");
+    let size = t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar");
+    let cap = t!("Ёмкость", "Capacity", ar: "السعة", ja: "容量", pt: "Capacidade", zh: "容量", es: "Capacidad", tw: "容量", uk: "Місткість", fr: "Capacité", de: "Kapazität", tr: "Kapasite", pl: "Pojemność");
     for (i, txt) in [(1, if drives { free_label() } else if recent() { opened_label() } else { date }), (3, if drives { cap } else { size })] {
         let mut text = w(txt);
         let col = LVCOLUMNW { mask: LVCF_TEXT, pszText: text.as_mut_ptr(), ..Default::default() };
@@ -284,7 +293,7 @@ mod tests {
                 let widths = column_widths(columns_right(client), side, side, sc(200), column_order(false));
                 assert_eq!(widths.into_iter().sum::<i32>(), client);
                 let area = rc(0, 0, client, sc(32));
-                let card = card_rect(area, area);
+                let card = card_rect(area, columns_right(client));
                 let size = size_cell(card, widths[3]);
                 assert_eq!(client - card.right, sc(CARD_X));
                 assert_eq!(client - size.right, size_inset());
@@ -304,7 +313,7 @@ mod tests {
                 let font = font(13, 400, ui_face()) as HFONT;
                 let old = SelectObject(dc, font);
                 let width = ["1024 KB", "1024.0 MB", "9999.99 GB"].map(|s| cell_width(dc, s, size_inset())).into_iter().max().unwrap();
-                for s in ["750 KB", "7.2 MB", "7.4 MB", "101.0 MB", "999.9 MB", "1536.45 GB"] {
+                for s in ["750 KB", "7.2 MB", "7.4 MB", "101.0 MB", "999.9 MB", "1023.99 GB", "1.25 TB", "1024.00 TB"] {
                     for scrollbar in [0, sc(17)] {
                         let pill = rc(sc(CARD_X), 0, columns_right(sc(800) - scrollbar) - sc(CARD_X), sc(28));
                         let cell = size_cell(pill, width);

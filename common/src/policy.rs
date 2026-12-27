@@ -48,6 +48,39 @@ pub fn shell_is_gpo_managed(policy: &ShellPolicy) -> bool {
     }
 }
 
+/// The trial has its own protected directory. A shell policy on its own does
+/// not activate the preview in unrelated WinRust installations.
+pub fn preview_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(crate::launch::program_files_dir()).join("WinRust Win11")
+}
+
+pub fn preview_policy() -> bool {
+    let exe = preview_dir().join("WinRustShell.exe");
+    read_shell_policy().custom_shell.is_some_and(|s| is_host(&s, &exe.to_string_lossy()))
+}
+
+fn is_host(value: &str, expected: &str) -> bool {
+    let path = value.trim();
+    path.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(path).eq_ignore_ascii_case(expected)
+}
+
+pub fn preview_child() -> bool {
+    static ACTIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ACTIVE.get_or_init(|| std::env::var_os("WINRUST_PRIMARY_TRIAL").as_deref() == Some(std::ffi::OsStr::new("1"))
+        && std::env::current_exe().ok().is_some_and(|p| p.parent().is_some_and(|dir|
+            dir.as_os_str().eq_ignore_ascii_case(preview_dir().as_os_str())))
+        && preview_policy())
+}
+
+#[test]
+fn exact_host_only() {
+    let path = r"C:\Program Files\WinRust Win11\WinRustShell.exe";
+    assert!(is_host(&format!("\"{}\"", path.to_lowercase()), path));
+    for other in ["explorer.exe", "WinRustShell.exe", &format!("{path} --foo"), &format!("\"{path}")] {
+        assert!(!is_host(other, path));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

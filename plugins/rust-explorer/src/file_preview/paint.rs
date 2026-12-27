@@ -87,7 +87,18 @@ unsafe fn content(dc: HDC, outer: RECT, r: RECT, target: &Target, body: &Content
         Target::File { path, size, .. } => (path.file_name().unwrap_or_default().to_string_lossy().into_owned(), *size),
         Target::Folder { path, size, .. } => (path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(), *size),
         Target::Virtual(name) => (name.clone(), SIZE_UNKNOWN),
-        Target::Multiple(count) => {
+        Target::Drives => {
+            return message(dc, r, "\u{E7F8}", t!("Выберите диск для просмотра папок", "Select a drive to preview its folders",
+                de: "Laufwerk für die Ordnervorschau auswählen", fr: "Sélectionnez un lecteur pour afficher ses dossiers",
+                es: "Selecciona una unidad para ver sus carpetas", ja: "ドライブを選んでフォルダーを表示", zh: "选择驱动器以预览文件夹",
+                tw: "選取磁碟機以預覽資料夾", pt: "Selecione uma unidade para ver suas pastas", tr: "Klasörleri görmek için sürücü seçin",
+                ar: "حدّد محرك أقراص لمعاينة مجلداته", cs: "Vyberte jednotku pro náhled složek", ko: "드라이브를 선택하여 폴더 미리 보기", uk: "Виберіть диск для перегляду папок"));
+        }
+        Target::Multiple(count, total) => {
+            if let Some((bytes, partial)) = *total && (!partial || bytes > 0) {
+                let prefix = if partial { "≥" } else { "" };
+                return message(dc, r, "\u{E8B3}", &format!("{}\n{prefix}{}", ui::items_text(*count), size_text(bytes)));
+            }
             return message(dc, r, "\u{E8B3}", &format!("{}\n{}", ui::items_text(*count), t!("Выберите один файл", "Select one file to preview", ar: "حدّد ملفًا واحدًا لمعاينته", de: "Eine Datei auswählen", ja: "プレビューするファイルを 1 つ選択してください", pt: "Selecione apenas um arquivo para visualizar", zh: "请选择一个文件进行预览", cs: "Vyberte jeden soubor k náhledu", es: "Selecciona un solo archivo para la vista previa", fr: "Sélectionnez un seul fichier à prévisualiser", tr: "Önizleme için tek bir dosya seçin", tw: "請選取單一檔案以預覽", ko: "미리 볼 파일 하나를 선택하세요", uk: "Виберіть один файл для перегляду")));
         }
         Target::Empty => {

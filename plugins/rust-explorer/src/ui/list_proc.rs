@@ -33,32 +33,14 @@ unsafe fn wheel_in_drag(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
     result
 }
 
-/// A press on empty space ended at `pt` without a drag: a double click there (one click in single-click mode) goes up one
-/// folder, like QTTabBar (#139). The strip around a card still belongs to its item and does not count, nor does a finger,
-/// whose double taps land there by accident (#1292).
-unsafe fn empty_click(h: HWND, pt: POINT) {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
-    thread_local!(static LAST: Cell<(u32, i32, i32)> = const { Cell::new((0, 0, 0)) });
-    let near = |x: i32, y: i32| (x - pt.x).abs() <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 && (y - pt.y).abs() <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
-    let mut ht: LVHITTESTINFO = std::mem::zeroed();
-    ht.pt = pt;
-    let touch = GetMessageExtraInfo() as u32 & 0xFFFF_FF00 == 0xFF51_5700; // MI_WP_SIGNATURE: a pen or a finger
-    if touch || !MARQUEE.with_borrow(|m| m.as_ref().is_some_and(|m| near(m.start.x, m.start.y))) || SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize) >= 0 { return; }
-    let now = GetMessageTime() as u32;
-    let (at, x, y) = LAST.replace((now, pt.x, pt.y));
-    if crate::actions::single_click() || (at != 0 && now.wrapping_sub(at) <= GetDoubleClickTime() && near(x, y)) {
-        LAST.set((0, 0, 0));
-        PostMessageW(GetParent(h), WM_NAV, 4, 0);
-    }
-}
-
 /// Column header, drawn by hand: bar colour, white / dim title, a sort arrow on the sorted column. The header reports its
 /// custom draw to its parent, the list, so the hook sits on the list.
 pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    if m == WM_PAINT && viewmode::small() { crate::listing::small_columns(h); } // a new size reset them some messages ago
+    if m == WM_PAINT && viewmode::compact_icon() { crate::listing::small_columns(h); } // a new size reset them some messages ago
     if matches!(m, LVM_SETITEMCOUNT | WM_NCHITTEST) && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == h || s.glist == h)) {
         if m == LVM_SETITEMCOUNT {
             smooth_scroll::cancel(h);
+            reset_empty_click();
             if marquee_active(h) { finish_margin_drag(h, true, None); }
         }
         let result = DefSubclassProc(h, m, wp, lp);
@@ -133,7 +115,12 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
             } else {
                 false
             };
-            if miss { return 0; }
+            if miss {
+                if grouped && should_empty_dblclick_go_up(desk(), is_touch(), crate::actions::single_click(), false, false) {
+                    PostMessageW(GetParent(h), WM_NAV, 4, 0);
+                }
+                return 0;
+            }
         }
     }
     if m == WM_MOUSEMOVE {
@@ -177,7 +164,14 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
             return match nm.dwDrawStage {
                 CDDS_PREPAINT => {
                     fill_rect_solid(nm.hdc, &nm.rc, pal().bg); // the bar behind the columns too
-                    CDRF_NOTIFYITEMDRAW as isize
+                    (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize
+                }
+                CDDS_POSTPAINT => { // the theme has painted its own colour right of the last column
+                    let mut r: RECT = std::mem::zeroed();
+                    GetClientRect(hdr, &mut r);
+                    r.left = widths_now(h).iter().sum();
+                    fill_rect_solid(nm.hdc, &r, pal().bg);
+                    CDRF_DODEFAULT as isize
                 }
                 CDDS_ITEMPREPAINT => {
                     let (dc, r, i) = (nm.hdc, nm.rc, nm.dwItemSpec);

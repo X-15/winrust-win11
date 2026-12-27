@@ -122,7 +122,7 @@ pub(super) fn extract(archive: &Path, out: &Path, p: &Progress) -> Result<(), St
     let mut shown = 0;
     if unpack(archive, out, p, true, &mut shown)? { return Ok(()); }
     let _ = fs::remove_dir_all(out); // made just now; its names were not UTF-8: once more, in the system's code page
-    if unpack(archive, out, p, false, &mut shown)? { Ok(()) } else { Err(t!("Неверное имя", "bad name", ar: "اسم غير صالح", ja: "ファイル名が無効です", pt: "Nome inválido", zh: "文件名无效", cs: "Neplatný název", es: "Nombre no válido", de: "Ungültiger Name", fr: "Nom invalide", tr: "Geçersiz ad", tw: "檔名無效", ko: "잘못된 이름", uk: "Хибне ім’я").into()) }
+    if unpack(archive, out, p, false, &mut shown)? { Ok(()) } else { Err(t!("Неверное имя", "bad name", ar: "اسم غير صالح", ja: "ファイル名が無効です", pt: "Nome inválido", zh: "文件名无效", cs: "Neplatný název", es: "Nombre no válido", de: "Ungültiger Name", fr: "Nom invalide", tr: "Geçersiz ad", tw: "檔名無效", ko: "잘못된 이름", uk: "Хибне ім’я", pl: "nieprawidłowa nazwa").into()) }
 }
 
 /// Ok(false): a name could not be read. `shown`: how much of the archive the progress has counted already.
@@ -174,7 +174,7 @@ fn unpack(archive: &Path, out: &Path, p: &Progress, utf8: bool, shown: &mut i64)
 }
 
 fn links_left_out(n: u32) -> String {
-    tf!("Символические ссылки не распакованы: {n}. Остальное распаковано.", "Symbolic links were left out: {n}. Everything else was unpacked.", ar: "تُركت الروابط الرمزية: {n}. فُكّ ضغط كل شيء آخر.", ja: "シンボリック リンクは展開されませんでした: {n}。それ以外は展開されました。", pt: "Links simbólicos não extraídos: {n}. Todo o resto foi extraído.", zh: "未解压符号链接：{n}。其余内容已解压。", cs: "Symbolické odkazy nebyly rozbaleny: {n}. Vše ostatní bylo rozbaleno.", es: "Enlaces simbólicos no extraídos: {n}. Todo lo demás se extrajo.", de: "Symbolische Links nicht entpackt: {n}. Alles andere wurde entpackt.", fr: "Liens symboliques non extraits : {n}. Tout le reste a été extrait.", tr: "Sembolik bağlantılar çıkarılmadı: {n}. Geri kalan her şey çıkarıldı.", tw: "未解壓縮符號連結：{n}。其餘內容已解壓縮。", ko: "기호화된 링크는 풀지 않았습니다: {n}. 나머지는 모두 풀었습니다.", uk: "Символічні посилання не розпаковано: {n}. Решту розпаковано.")
+    tf!("Символические ссылки не распакованы: {n}. Остальное распаковано.", "Symbolic links were left out: {n}. Everything else was unpacked.", ar: "تُركت الروابط الرمزية: {n}. فُكّ ضغط كل شيء آخر.", ja: "シンボリック リンクは展開されませんでした: {n}。それ以外は展開されました。", pt: "Links simbólicos não extraídos: {n}. Todo o resto foi extraído.", zh: "未解压符号链接：{n}。其余内容已解压。", cs: "Symbolické odkazy nebyly rozbaleny: {n}. Vše ostatní bylo rozbaleno.", es: "Enlaces simbólicos no extraídos: {n}. Todo lo demás se extrajo.", de: "Symbolische Links nicht entpackt: {n}. Alles andere wurde entpackt.", fr: "Liens symboliques non extraits : {n}. Tout le reste a été extrait.", tr: "Sembolik bağlantılar çıkarılmadı: {n}. Geri kalan her şey çıkarıldı.", tw: "未解壓縮符號連結：{n}。其餘內容已解壓縮。", ko: "기호화된 링크는 풀지 않았습니다: {n}. 나머지는 모두 풀었습니다.", uk: "Символічні посилання не розпаковано: {n}. Решту розпаковано.", pl: "Pominięto łącza symboliczne: {n}. Wszystko inne wypakowano.")
 }
 
 #[cfg(test)]
@@ -198,6 +198,8 @@ pub(crate) fn preview_headers(path: &Path, stale: impl Fn() -> bool) -> Result<(
         let dir = unsafe { (reader.0.archive_entry_filetype)(e) } & 0xF000 == 0x4000;
         let size = u64::try_from(unsafe { (reader.0.archive_entry_size)(e) }).ok();
         let clean = name.replace(['\n', '\r', '\t'], " ").replace('\\', "/");
+        let clean = crate::zipx::member_path(&clean);
+        if clean.is_empty() { continue; }
         rows.push(ArchiveItem { name: clean.trim_end_matches('/').to_owned(), dir, size });
     }
 }
@@ -209,11 +211,12 @@ pub(crate) struct ArchiveItem { pub name: String, pub dir: bool, pub size: Optio
 pub(crate) fn preview_member(path: &Path, inner: &str, limit: usize, stale: impl Fn() -> bool) -> Option<Vec<u8>> {
     let reader = Reader::open(path, true).ok()?;
     let start = std::time::Instant::now();
+    let mut fallback = None;
     while !stale() && start.elapsed() < Duration::from_secs(3) {
-        let e = reader.next().ok()??;
+        let Some(e) = reader.next().ok()? else { return fallback };
         if e.is_null() { break; }
         let name = unsafe { text((reader.0.archive_entry_pathname_w)(e)) }?;
-        if name.replace('\\', "/").trim_start_matches('/') != inner { continue; }
+        if crate::zipx::member_path(&name) != inner { continue; }
         let kind = unsafe { (reader.0.archive_entry_filetype)(e) } & 0xF000;
         if !matches!(kind, 0x8000 | 0) || !unsafe { (reader.0.archive_entry_hardlink_w)(e) }.is_null() { return None; }
         let mut bytes = vec![0; limit];
@@ -226,7 +229,9 @@ pub(crate) fn preview_member(path: &Path, inner: &str, limit: usize, stale: impl
             got += n as usize;
         }
         bytes.truncate(got);
-        return Some(bytes);
+        if stale() { return None; }
+        if name.replace('\\', "/").trim_start_matches('/') == inner { return Some(bytes); }
+        fallback = Some(bytes);
     }
     None
 }

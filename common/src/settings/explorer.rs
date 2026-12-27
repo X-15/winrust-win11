@@ -196,6 +196,7 @@ pub fn ensure_explorer_shell() {
 
 /// Whether Windows starts Explorer as this user's shell (HKCU Winlogon\Shell overrides HKLM; rs-shell's user mode sets it).
 fn explorer_is_configured_shell() -> bool {
+    if crate::policy::preview_child() { return false; }
     const WL: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
     let shell = crate::reg::get_text(&format!(r"HKCU\{WL}"), "Shell").or_else(|| crate::reg::get_text(&format!(r"HKLM\{WL}"), "Shell"));
     shell.is_none_or(|s| s.trim().is_empty() || s.to_ascii_lowercase().trim_matches('"').ends_with("explorer.exe"))
